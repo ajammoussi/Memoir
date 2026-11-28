@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { COLORS, getExtColor, getExtIcon } from "../data/theme";
 
 export default function TopBar({ openTabs, activeTabId, onTabClick, onTabClose }) {
@@ -15,25 +14,36 @@ export default function TopBar({ openTabs, activeTabId, onTabClick, onTabClose }
         {openTabs.map((tab) => (
           <div
             key={tab.id}
+            role="tab"
+            aria-selected={tab.id === activeTabId}
+            tabIndex={0}
             style={{
               ...styles.tab,
               ...(tab.id === activeTabId ? styles.tabActive : {}),
             }}
             onClick={() => onTabClick(tab.id)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter" || e.key === " ") {
+                e.preventDefault();
+                onTabClick(tab.id);
+              }
+            }}
           >
             <span style={{ color: getExtColor(tab.ext), marginRight: 5, fontSize: 11 }}>
               {getExtIcon(tab.ext)}
             </span>
             <span style={styles.tabLabel}>{tab.name}</span>
-            <span
+            <button
+              type="button"
               style={styles.tabClose}
+              aria-label={`Close ${tab.name}`}
               onClick={(e) => {
                 e.stopPropagation();
                 onTabClose(tab.id);
               }}
             >
               ×
-            </span>
+            </button>
           </div>
         ))}
       </div>

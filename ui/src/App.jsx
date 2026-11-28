@@ -7,60 +7,77 @@ import ChatPanel from "./components/ChatPanel";
 import IngestPanel from "./components/IngestPanel";
 import SearchBar from "./components/SearchBar";
 import StatusBar from "./components/StatusBar";
-import { fetchDocuments, searchDocuments } from "./data/api";
-import { buildGraphData, buildNeighborMap } from "./data/graphTransforms";
+import {
+  fetchDocuments,
+  fetchGraph,
+  fetchCollections,
+  fetchActions,
+  fetchWorkspaceStatus,
+  getHealthStatus,
+  searchDocuments,
+} from "./data/api";
+import { buildGraphData, buildNeighborMap, buildFileTree, findDocumentNode } from "./data/graphAdapter";
 import { COLORS } from "./data/theme";
 
 const LEFT_WIDTH = 240;
 const RIGHT_WIDTH = 400;
+const STATUS_POLL_MS = 3000;
+const HEALTH_POLL_MS = 15000;
 
 export default function App() {
-  // ── State ──
+  // ── Selection / panels ──
   const [selectedNode, setSelectedNode] = useState(null);
   const [hoveredNode, setHoveredNode] = useState(null);
   const [openTabs, setOpenTabs] = useState([]);
   const [activeTabId, setActiveTabId] = useState(null);
   const [showRight, setShowRight] = useState(false);
-  const [rightPanelMode, setRightPanelMode] = useState("document"); // "document", "chat", or "ingest"
+  const [rightPanelMode, setRightPanelMode] = useState("document");
   const [zoom, setZoom] = useState(1);
-  const [graphNodes, setGraphNodes] = useState([]);
-  const [graphLinks, setGraphLinks] = useState([]);
-  const [fileTree, setFileTree] = useState([]);
+
+  // ── Workspace data ──
+  const [graph, setGraph] = useState({ nodes: [], links: [] });
+  const [graphRevision, setGraphRevision] = useState("");
+  const [documents, setDocuments] = useState([]);
+  const [collections, setCollections] = useState([]);
+  const [actions, setActions] = useState([]);
+  const [workspaceStatus, setWorkspaceStatus] = useState(null);
+  const [health, setHealth] = useState(null);
+  const [highlight, setHighlight] = useState({ doc_ids: [], entity_ids: [] });
+  const [focusChunkId, setFocusChunkId] = useState(null);
+
+  // ── UI state ──
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [searchResults, setSearchResults] = useState([]);
-  const [searchQuery, setSearchQuery] = useState("");
   const [searchError, setSearchError] = useState(null);
+  const [searchInfo, setSearchInfo] = useState(null);
+  const [searchResults, setSearchResults] = useState([]);
+  const [statusError, setStatusError] = useState(null);
 
-  // Center panel ref for measuring
   const centerRef = useRef(null);
   const [centerSize, setCenterSize] = useState({ width: 800, height: 600 });
 
-  // Graph data (stable reference)
-  const graphData = useMemo(
-    () => ({ nodes: [...graphNodes], links: [...graphLinks] }),
-    [graphNodes, graphLinks]
-  );
+  const revisionRef = useRef("");
+  const loadInFlightRef = useRef(false);
+  const docNodeByIdRef = useRef(new Map());
 
-  const neighborMap = useMemo(
-    () => buildNeighborMap(graphLinks),
-    [graphLinks]
-  );
+  // ── Derived graph data ──
+  const graphData = useMemo(() => ({ nodes: graph.nodes, links: graph.links }), [graph]);
+  const neighborMap = useMemo(() => buildNeighborMap(graph.links), [graph.links]);
+  const fileTree = useMemo(() => buildFileTree(documents), [documents]);
 
   const docNodeById = useMemo(() => {
     const map = new Map();
-    graphNodes.forEach((node) => {
-      if (node.type === "file" && node.docId != null) {
-        map.set(node.docId, node);
-      }
-    });
+    for (const node of graph.nodes) {
+      if (node.kind === "document" && node.docId) map.set(node.docId, node);
+    }
     return map;
-  }, [graphNodes]);
+  }, [graph.nodes]);
+  docNodeByIdRef.current = docNodeById;
 
-  // Resize observer for center panel
+  // ── Resize observer for the center canvas ──
   useEffect(() => {
     const el = centerRef.current;
-    if (!el) return;
+    if (!el) return undefined;
     const ro = new ResizeObserver((entries) => {
       for (const entry of entries) {
         const { width, height } = entry.contentRect;
@@ -71,106 +88,194 @@ export default function App() {
     return () => ro.disconnect();
   }, [showRight]);
 
-  useEffect(() => {
-    let isMounted = true;
+  // ── Snapshot loader (graph + documents + collections + actions) ──
+  const loadSnapshot = useCallback(async ({ initial = false } = {}) => {
+    if (loadInFlightRef.current) return;
+    loadInFlightRef.current = true;
+    if (initial) setLoading(true);
 
-    const loadDocuments = async () => {
-      setLoading(true);
-      setError(null);
-      try {
-        const docs = await fetchDocuments();
-        if (!isMounted) return;
-        const { nodes, links, fileTree: tree } = buildGraphData(docs || []);
-        setGraphNodes(nodes);
-        setGraphLinks(links);
-        setFileTree(tree);
-      } catch (err) {
-        if (!isMounted) return;
-        setError(err.message || "Failed to load documents");
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    };
-
-    loadDocuments();
-
-    return () => {
-      isMounted = false;
-    };
-  }, []);
-
-  // Function to reload documents (called after ingestion)
-  const reloadDocuments = useCallback(async () => {
-    console.log('[App] Reloading documents after ingestion...');
-    setLoading(true);
-    setError(null);
     try {
-      const docs = await fetchDocuments();
-      const { nodes, links, fileTree: tree } = buildGraphData(docs || []);
-      setGraphNodes(nodes);
-      setGraphLinks(links);
-      setFileTree(tree);
-      console.log('[App] Documents reloaded successfully');
+      const [graphResponse, documentsResponse, collectionsResponse, actionsResponse] = await Promise.all([
+        fetchGraph({ limit: 300 }),
+        fetchDocuments(500),
+        fetchCollections(),
+        fetchActions({ status: "open", limit: 200 }),
+      ]);
+
+      const mapped = buildGraphData(graphResponse);
+      const revision = graphResponse?.revision ?? "";
+      setGraph(mapped);
+      setGraphRevision(revision);
+      revisionRef.current = revision;
+      setDocuments(Array.isArray(documentsResponse?.items) ? documentsResponse.items : []);
+      setCollections(Array.isArray(collectionsResponse?.items) ? collectionsResponse.items : []);
+      setActions(Array.isArray(actionsResponse?.items) ? actionsResponse.items : []);
+      setError(null);
+
+      setSelectedNode((previous) => {
+        if (!previous) return previous;
+        return mapped.nodes.find((node) => node.id === previous.id) || previous;
+      });
     } catch (err) {
-      setError(err.message || "Failed to reload documents");
-      console.error('[App] Failed to reload documents:', err);
+      setError(err?.detail || err?.message || "Failed to load the workspace");
     } finally {
-      setLoading(false);
+      loadInFlightRef.current = false;
+      if (initial) setLoading(false);
     }
   }, []);
 
-  // ── Handlers ──
-  const handleSelectNode = useCallback((node) => {
+  useEffect(() => {
+    loadSnapshot({ initial: true });
+  }, [loadSnapshot]);
+
+  // ── Health polling ──
+  useEffect(() => {
+    let cancelled = false;
+    const loadHealth = async () => {
+      try {
+        const response = await getHealthStatus();
+        if (!cancelled) setHealth(response);
+      } catch {
+        if (!cancelled) {
+          setHealth({ status: "unreachable", postgres: false, qdrant: false, ollama: false });
+        }
+      }
+    };
+    loadHealth();
+    const interval = setInterval(loadHealth, HEALTH_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, []);
+
+  // ── Workspace status polling; refetch graph/docs only on revision change ──
+  useEffect(() => {
+    let cancelled = false;
+    const poll = async () => {
+      try {
+        const status = await fetchWorkspaceStatus();
+        if (cancelled) return;
+        setWorkspaceStatus(status);
+        setStatusError(null);
+        const revision = status?.revision ?? "";
+        if (revision && revision !== revisionRef.current) {
+          await loadSnapshot();
+        }
+      } catch (err) {
+        if (!cancelled) setStatusError(err?.detail || err?.message || "Status polling failed");
+      }
+    };
+    poll();
+    const interval = setInterval(poll, STATUS_POLL_MS);
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [loadSnapshot]);
+
+  // ── Node selection ──
+  const handleSelectNode = useCallback((node, chunkId = null) => {
+    if (!node) return;
     setSelectedNode(node);
     setShowRight(true);
     setRightPanelMode("document");
-
-    // Add to tabs if not already open
-    setOpenTabs((prev) => {
-      if (prev.some((t) => t.id === node.id)) return prev;
-      return [...prev, { id: node.id, name: node.name, ext: node.ext }];
+    setFocusChunkId(chunkId ?? null);
+    setOpenTabs((previous) => {
+      if (previous.some((tab) => tab.id === node.id)) {
+        return previous.map((tab) => (tab.id === node.id ? { ...tab, name: node.label || node.name, ext: node.ext } : tab));
+      }
+      return [...previous, { id: node.id, name: node.label || node.name, ext: node.ext, kind: node.kind }];
     });
     setActiveTabId(node.id);
   }, []);
 
+  const openDocumentById = useCallback(
+    async (docId, chunkId = null) => {
+      if (!docId) return;
+      const existing = docNodeByIdRef.current.get(docId);
+      if (existing) {
+        handleSelectNode(existing, chunkId);
+        return;
+      }
+      try {
+        const response = await fetchGraph({ limit: 300 });
+        const mapped = buildGraphData(response);
+        setGraph(mapped);
+        const revision = response?.revision ?? "";
+        setGraphRevision(revision);
+        revisionRef.current = revision;
+        const node = findDocumentNode(mapped.nodes, docId);
+        if (node) {
+          handleSelectNode(node, chunkId);
+        } else {
+          setSearchError("That document is not present in the workspace graph.");
+        }
+      } catch (err) {
+        setSearchError(err?.detail || err?.message || "Failed to open the document");
+      }
+    },
+    [handleSelectNode]
+  );
+
+  const handleFocusChunk = useCallback((docId, chunkId) => {
+    if (!docId) return;
+    const node = docNodeByIdRef.current.get(docId);
+    if (node) setSelectedNode(node);
+    setFocusChunkId(chunkId ?? null);
+  }, []);
+
+  const handleSelectAction = useCallback(
+    (action) => {
+      if (!action?.doc_id) return;
+      openDocumentById(action.doc_id, action.chunk_id);
+    },
+    [openDocumentById]
+  );
+
+  // ── Tabs ──
   const handleTabClick = useCallback(
     (id) => {
-      setActiveTabId(id);
-      const node = graphNodes.find((n) => n.id === id);
+      const node = graph.nodes.find((candidate) => candidate.id === id);
+      if (node) {
+        setActiveTabId(id);
+        setSelectedNode(node);
+        setShowRight(true);
+        setRightPanelMode("document");
+        setFocusChunkId(null);
+      }
+    },
+    [graph.nodes]
+  );
+
+  const handleTabClose = useCallback(
+    (id) => {
+      const nextTabs = openTabs.filter((tab) => tab.id !== id);
+      setOpenTabs(nextTabs);
+
+      if (activeTabId !== id) return;
+      const nextActive = nextTabs.length > 0 ? nextTabs[nextTabs.length - 1] : null;
+      if (!nextActive) {
+        setActiveTabId(null);
+        setSelectedNode(null);
+        setShowRight(false);
+        setFocusChunkId(null);
+        return;
+      }
+      const node = graph.nodes.find((candidate) => candidate.id === nextActive.id);
+      setActiveTabId(nextActive.id);
       if (node) {
         setSelectedNode(node);
         setShowRight(true);
         setRightPanelMode("document");
       }
     },
-    [graphNodes]
+    [openTabs, activeTabId, graph.nodes]
   );
 
-  const handleTabClose = useCallback(
-    (id) => {
-      setOpenTabs((prev) => {
-        const next = prev.filter((t) => t.id !== id);
-        if (activeTabId === id) {
-          const newActive = next.length > 0 ? next[next.length - 1].id : null;
-          setActiveTabId(newActive);
-          if (newActive) {
-            const node = graphNodes.find((n) => n.id === newActive);
-            if (node) setSelectedNode(node);
-          } else {
-            setSelectedNode(null);
-            setShowRight(false);
-          }
-        }
-        return next;
-      });
-    },
-    [activeTabId, graphNodes]
-  );
-
+  // Closing a panel (document, chat, or ingest) never clears the selection.
   const handleCloseRight = useCallback(() => {
     setShowRight(false);
-    setSelectedNode(null);
-    setActiveTabId(null);
   }, []);
 
   const handleToggleChat = useCallback(() => {
@@ -191,37 +296,51 @@ export default function App() {
     }
   }, [showRight, rightPanelMode]);
 
+  // ── Search ──
   const handleSearch = useCallback(
     async (query) => {
-      setSearchQuery(query);
-      setSearchResults([]);
       setSearchError(null);
+      setSearchInfo(null);
+      setSearchResults([]);
       try {
-        const response = await searchDocuments(query);
-        const results = response?.results || [];
+        const response = await searchDocuments(query, 10);
+        const results = Array.isArray(response?.results) ? response.results : [];
         setSearchResults(results);
+        setSearchInfo({
+          query,
+          count: results.length,
+          relatedCount: Array.isArray(response?.related_documents) ? response.related_documents.length : 0,
+        });
+        if (response?.graph?.highlight) setHighlight(response.graph.highlight);
         if (results.length > 0) {
-          const top = docNodeById.get(results[0].doc_id);
-          if (top) {
-            handleSelectNode(top);
-          } else {
-            setShowRight(true);
-          }
-        } else {
-          setShowRight(true);
+          await openDocumentById(results[0].doc_id, results[0].chunk_id);
         }
       } catch (err) {
-        setSearchResults([]);
-        setSearchError(err.message || "Search failed");
-        setShowRight(true);
+        setSearchError(err?.detail || err?.message || "Search failed");
       }
     },
-    [docNodeById, handleSelectNode]
+    [openDocumentById]
   );
+
+  const handleHighlightGraph = useCallback((graphView) => {
+    setHighlight(graphView?.highlight || { doc_ids: [], entity_ids: [] });
+  }, []);
+
+  const handleIngestComplete = useCallback(async () => {
+    try {
+      const status = await fetchWorkspaceStatus();
+      setWorkspaceStatus(status);
+      const revision = status?.revision ?? "";
+      if (revision && revision !== revisionRef.current) {
+        await loadSnapshot();
+      }
+    } catch (err) {
+      setStatusError(err?.detail || err?.message || "Failed to refresh workspace status");
+    }
+  }, [loadSnapshot]);
 
   return (
     <div style={styles.shell}>
-      {/* Top Bar */}
       <TopBar
         openTabs={openTabs}
         activeTabId={activeTabId}
@@ -229,23 +348,25 @@ export default function App() {
         onTabClose={handleTabClose}
       />
 
-      {/* Main area */}
       <div style={styles.main}>
-        {/* Left Sidebar */}
         <LeftSidebar
           selectedNodeId={selectedNode?.id}
           onSelectNode={handleSelectNode}
+          onSelectAction={handleSelectAction}
           fileTree={fileTree}
+          collections={collections}
+          actions={actions}
+          graphNodes={graph.nodes}
           width={LEFT_WIDTH}
         />
 
-        {/* Center: Graph + Search */}
         <div ref={centerRef} style={styles.center}>
           <ConstellationGraph
             graphData={graphData}
             neighborMap={neighborMap}
             hoveredNode={hoveredNode}
             selectedNodeId={selectedNode?.id}
+            highlight={highlight}
             onHoverNode={setHoveredNode}
             onClickNode={handleSelectNode}
             onZoomChange={setZoom}
@@ -256,23 +377,77 @@ export default function App() {
           {(loading || error) && (
             <div style={styles.centerOverlay}>
               <div style={styles.centerCard}>
-                <div style={styles.centerTitle}>
-                  {loading ? "Loading documents..." : "Failed to load"}
-                </div>
+                <div style={styles.centerTitle}>{loading ? "Loading workspace…" : "Failed to load"}</div>
                 {error && <div style={styles.centerSub}>{error}</div>}
+                {error && (
+                  <button type="button" style={styles.retryBtn} onClick={() => loadSnapshot({ initial: true })}>
+                    Retry
+                  </button>
+                )}
               </div>
             </div>
           )}
 
-          {/* Search bar overlay */}
-          <SearchBar
-            onSelectNode={handleSelectNode}
-            onSearch={handleSearch}
-            graphNodes={graphNodes}
-          />
+          {(statusError || searchError || (searchInfo && searchInfo.count === 0)) && (
+            <div style={styles.notice}>
+              {searchError && <div style={{ color: COLORS.accentRed }}>Search: {searchError}</div>}
+              {!searchError && searchInfo?.count === 0 && (
+                <div style={{ color: COLORS.accentYellow }}>
+                  No results for “{searchInfo.query}”. Try different wording.
+                </div>
+              )}
+              {!searchError && statusError && (
+                <div style={{ color: COLORS.textMuted }}>Status: {statusError}</div>
+              )}
+            </div>
+          )}
 
-          {/* Chat toggle button */}
+          {searchResults.length > 0 && (
+            <div style={styles.searchResults}>
+              <div style={styles.searchResultsHead}>
+                <span style={styles.searchResultsTitle}>
+                  Search results{searchInfo?.query ? ` for “${searchInfo.query}”` : ""} ({searchResults.length})
+                </span>
+                <button
+                  type="button"
+                  style={styles.searchClose}
+                  onClick={() => {
+                    setSearchResults([]);
+                    setSearchInfo(null);
+                  }}
+                  aria-label="Close search results"
+                >
+                  ✕
+                </button>
+              </div>
+              {searchResults.map((hit) => (
+                <button
+                  key={`${hit.doc_id}-${hit.chunk_id}`}
+                  type="button"
+                  style={styles.searchHit}
+                  onClick={() => {
+                    setSearchResults([]);
+                    setSearchInfo(null);
+                    openDocumentById(hit.doc_id, hit.chunk_id);
+                  }}
+                >
+                  <div style={styles.searchHitHead}>
+                    <span style={styles.searchHitTitle}>{hit.title || hit.file_name}</span>
+                    <span style={styles.searchHitScore}>
+                      {(((hit.rerank_score ?? hit.score) ?? 0) * 100).toFixed(0)}%
+                    </span>
+                  </div>
+                  {hit.section && <div style={styles.searchHitMeta}>{hit.section}</div>}
+                  <div style={styles.searchHitQuote}>{hit.chunk_text}</div>
+                </button>
+              ))}
+            </div>
+          )}
+
+          <SearchBar onSelectNode={handleSelectNode} onSearch={handleSearch} graphNodes={graph.nodes} />
+
           <button
+            type="button"
             style={{
               ...styles.chatToggle,
               background: showRight && rightPanelMode === "chat" ? COLORS.accent : COLORS.bgPanel,
@@ -280,12 +455,13 @@ export default function App() {
             }}
             onClick={handleToggleChat}
             title="Toggle AI Chat"
+            aria-label="Toggle AI Chat"
           >
             💬
           </button>
 
-          {/* Ingest toggle button */}
           <button
+            type="button"
             style={{
               ...styles.ingestToggle,
               background: showRight && rightPanelMode === "ingest" ? COLORS.accentGreen : COLORS.bgPanel,
@@ -293,12 +469,12 @@ export default function App() {
             }}
             onClick={handleToggleIngest}
             title="Ingest Documents"
+            aria-label="Toggle ingest panel"
           >
             ➕
           </button>
         </div>
 
-        {/* Right Sidebar - Document, Chat, or Ingest */}
         {showRight && (
           <>
             {rightPanelMode === "document" ? (
@@ -306,36 +482,37 @@ export default function App() {
                 selectedNode={selectedNode}
                 neighborMap={neighborMap}
                 onSelectNode={handleSelectNode}
+                onOpenDocument={openDocumentById}
+                onFocusChunk={handleFocusChunk}
                 onClose={handleCloseRight}
                 fileTree={fileTree}
-                graphNodes={graphNodes}
-                searchResults={searchResults}
-                searchQuery={searchQuery}
-                searchError={searchError}
+                graphNodes={graph.nodes}
+                focusChunkId={focusChunkId}
+                revision={graphRevision}
                 width={RIGHT_WIDTH}
               />
             ) : rightPanelMode === "chat" ? (
               <ChatPanel
                 sessionId="default"
                 onClose={handleCloseRight}
+                onSelectDocument={openDocumentById}
+                onHighlightGraph={handleHighlightGraph}
                 width={RIGHT_WIDTH}
               />
             ) : (
-              <IngestPanel
-                onClose={handleCloseRight}
-                onIngestComplete={reloadDocuments}
-                width={RIGHT_WIDTH}
-              />
+              <IngestPanel onClose={handleCloseRight} onIngestComplete={handleIngestComplete} width={RIGHT_WIDTH} />
             )}
           </>
         )}
       </div>
 
-      {/* Status Bar */}
       <StatusBar
-        nodeCount={graphNodes.length}
-        linkCount={graphLinks.length}
+        documentCount={documents.length}
+        nodeCount={graph.nodes.length}
+        edgeCount={graph.links.length}
+        jobCounts={workspaceStatus?.jobs || null}
         selectedNode={selectedNode}
+        health={health}
         zoom={zoom}
       />
     </div>
@@ -352,18 +529,8 @@ const styles = {
     overflow: "hidden",
     fontFamily: "'Inter', 'SF Pro', system-ui, sans-serif",
   },
-  main: {
-    flex: 1,
-    display: "flex",
-    overflow: "hidden",
-    minHeight: 0,
-  },
-  center: {
-    flex: 1,
-    position: "relative",
-    overflow: "hidden",
-    minWidth: 0,
-  },
+  main: { flex: 1, display: "flex", overflow: "hidden", minHeight: 0 },
+  center: { flex: 1, position: "relative", overflow: "hidden", minWidth: 0 },
   centerOverlay: {
     position: "absolute",
     inset: 0,
@@ -380,16 +547,97 @@ const styles = {
     padding: "14px 18px",
     textAlign: "center",
     boxShadow: "0 10px 30px #00000066",
+    pointerEvents: "auto",
   },
-  centerTitle: {
-    color: COLORS.text,
-    fontSize: 14,
-    fontWeight: 600,
-  },
-  centerSub: {
-    color: COLORS.textMuted,
+  centerTitle: { color: COLORS.text, fontSize: 14, fontWeight: 600 },
+  centerSub: { color: COLORS.textMuted, fontSize: 12, marginTop: 6, maxWidth: 320 },
+  retryBtn: {
+    marginTop: 10,
+    background: COLORS.accent,
+    color: COLORS.bg,
+    border: "none",
+    borderRadius: 6,
+    padding: "6px 14px",
     fontSize: 12,
-    marginTop: 6,
+    fontWeight: 600,
+    cursor: "pointer",
+  },
+  searchResults: {
+    position: "absolute",
+    bottom: 92,
+    left: "50%",
+    transform: "translateX(-50%)",
+    width: "min(700px, 85%)",
+    maxHeight: 260,
+    overflowY: "auto",
+    background: `${COLORS.bgPanel}f5`,
+    border: `1px solid ${COLORS.border}`,
+    borderRadius: 10,
+    boxShadow: "0 8px 32px #00000066",
+    zIndex: 13,
+    padding: "6px",
+  },
+  searchResultsHead: {
+    display: "flex",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: "4px 8px 6px",
+    borderBottom: `1px solid ${COLORS.borderSubtle}`,
+  },
+  searchResultsTitle: {
+    fontSize: 10,
+    fontWeight: 600,
+    color: COLORS.textMuted,
+    textTransform: "uppercase",
+    letterSpacing: "0.06em",
+  },
+  searchClose: {
+    background: "none",
+    border: "none",
+    color: COLORS.textMuted,
+    cursor: "pointer",
+    fontSize: 12,
+    padding: "2px 6px",
+  },
+  searchHit: {
+    display: "block",
+    width: "100%",
+    textAlign: "left",
+    background: "transparent",
+    border: "none",
+    borderBottom: `1px solid ${COLORS.borderSubtle}`,
+    borderRadius: 6,
+    padding: "8px 10px",
+    cursor: "pointer",
+  },
+  searchHitHead: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 },
+  searchHitTitle: { fontSize: 12, fontWeight: 600, color: COLORS.accentCyan },
+  searchHitScore: { fontSize: 10, color: COLORS.textMuted },
+  searchHitMeta: { fontSize: 9, color: COLORS.textFaint, marginTop: 2 },
+  searchHitQuote: {
+    fontSize: 11,
+    color: COLORS.textDim,
+    lineHeight: 1.45,
+    marginTop: 4,
+    whiteSpace: "nowrap",
+    overflow: "hidden",
+    textOverflow: "ellipsis",
+  },
+  notice: {
+    position: "absolute",
+    top: 60,
+    left: "50%",
+    transform: "translateX(-50%)",
+    background: "#0c0c22dd",
+    border: `1px solid ${COLORS.border}`,
+    borderRadius: 8,
+    padding: "8px 12px",
+    fontSize: 11,
+    display: "flex",
+    flexDirection: "column",
+    gap: 4,
+    zIndex: 12,
+    maxWidth: 420,
   },
   chatToggle: {
     position: "absolute",
@@ -399,33 +647,28 @@ const styles = {
     height: 50,
     borderRadius: "50%",
     border: `1px solid ${COLORS.border}`,
-    backdropFilter: "blur(16px)",
-    fontSize: 24,
+    fontSize: 20,
     cursor: "pointer",
+    zIndex: 14,
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    transition: "all 0.2s",
-    boxShadow: "0 4px 12px rgba(0,0,0,0.3)",
-    zIndex: 20,
+    boxShadow: "0 4px 16px #00000066",
   },
   ingestToggle: {
     position: "absolute",
-    bottom: 90,
+    top: 86,
     right: 24,
-    width: 56,
-    height: 56,
+    width: 50,
+    height: 50,
     borderRadius: "50%",
     border: `1px solid ${COLORS.border}`,
-    backdropFilter: "blur(16px)",
-    fontSize: 28,
-    fontWeight: "bold",
+    fontSize: 20,
     cursor: "pointer",
+    zIndex: 14,
     display: "flex",
     alignItems: "center",
     justifyContent: "center",
-    transition: "all 0.2s",
-    boxShadow: "0 6px 16px rgba(0,0,0,0.4)",
-    zIndex: 20,
+    boxShadow: "0 4px 16px #00000066",
   },
 };

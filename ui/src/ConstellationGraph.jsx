@@ -1,12 +1,13 @@
 import { useRef, useCallback, useEffect, useMemo } from "react";
 import ForceGraph2D from "react-force-graph-2d";
 import { forceRadial, forceCollide, forceManyBody } from "d3-force";
-import { getExtColor } from "./data/theme";
+import { getNodeColor, getNodeRgb, getCollectionColor, hexToRgb, highlightNodeIds } from "./data/graphAdapter";
 
-const nodeRadius = (node) => {
-  const base = node.type === "folder" ? 10 : 5;
-  return base + node.importance * 8;
-};
+const MAX_HULL_NODES = 120;
+const HULL_FRAME_INTERVAL = 3;
+const PARTICLES_PER_LINK = 1;
+const PARTICLE_SPEED = 0.004;
+const PARTICLE_RADIUS = 1.4;
 
 // ── Deterministic pseudo-random (seeded) ──
 function seededRandom(seed) {
@@ -17,7 +18,7 @@ function seededRandom(seed) {
   };
 }
 
-// ── Pre-generate star field ──
+// ── Pre-generate star field data (positions are static) ──
 const STAR_COUNT = 300;
 const starSeed = seededRandom(42);
 const STARS = Array.from({ length: STAR_COUNT }, () => ({
@@ -29,31 +30,72 @@ const STARS = Array.from({ length: STAR_COUNT }, () => ({
   twinklePhase: starSeed() * Math.PI * 2,
 }));
 
-// ── Cluster hull colors per group ──
-const GROUP_HULL_COLORS = {
-  pulmonary:   { r: 60, g: 140, b: 255, a: 0.08 },
-  infectious:  { r: 255, g: 80, b: 80, a: 0.07 },
-  cardiac:     { r: 255, g: 50, b: 120, a: 0.07 },
-  surgical:    { r: 80, g: 220, b: 150, a: 0.07 },
-  diagnostic:  { r: 170, g: 120, b: 255, a: 0.06 },
-};
+const NEBULAE = [
+  { x: -200, y: -150, radius: 500, color: [100, 40, 200], opacity: 0.35 },
+  { x: 220, y: 80, radius: 450, color: [30, 90, 200], opacity: 0.3 },
+  { x: -60, y: 250, radius: 400, color: [20, 160, 180], opacity: 0.25 },
+  { x: 350, y: -220, radius: 360, color: [180, 30, 120], opacity: 0.22 },
+  { x: -350, y: 60, radius: 420, color: [50, 60, 200], opacity: 0.2 },
+  { x: 50, y: -50, radius: 550, color: [60, 30, 140], opacity: 0.18 },
+];
+
+const BACKGROUND_SIZE = 2400;
+
+/**
+ * Nebula clouds and the star field never change, so render them once into an
+ * offscreen canvas and blit that image each frame instead of rebuilding a
+ * dozen radial gradients per frame.
+ */
+function createBackgroundCanvas() {
+  if (typeof document === "undefined") return null;
+  const canvas = document.createElement("canvas");
+  canvas.width = BACKGROUND_SIZE;
+  canvas.height = BACKGROUND_SIZE;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) return null;
+  const cx = BACKGROUND_SIZE / 2;
+  const cy = BACKGROUND_SIZE / 2;
+
+  ctx.save();
+  ctx.globalCompositeOperation = "screen";
+  for (const neb of NEBULAE) {
+    const grad = ctx.createRadialGradient(cx + neb.x, cy + neb.y, 0, cx + neb.x, cy + neb.y, neb.radius);
+    const [r, g, b] = neb.color;
+    grad.addColorStop(0, `rgba(${r},${g},${b},${neb.opacity})`);
+    grad.addColorStop(0.2, `rgba(${r},${g},${b},${neb.opacity * 0.7})`);
+    grad.addColorStop(0.5, `rgba(${r},${g},${b},${neb.opacity * 0.3})`);
+    grad.addColorStop(0.8, `rgba(${r},${g},${b},${neb.opacity * 0.08})`);
+    grad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+    ctx.beginPath();
+    ctx.arc(cx + neb.x, cy + neb.y, neb.radius, 0, Math.PI * 2);
+    ctx.fillStyle = grad;
+    ctx.fill();
+  }
+  ctx.restore();
+
+  for (const star of STARS) {
+    ctx.beginPath();
+    ctx.arc(cx + star.x, cy + star.y, star.r, 0, Math.PI * 2);
+    ctx.fillStyle = `rgba(220,230,255,${star.opacity.toFixed(3)})`;
+    ctx.fill();
+  }
+
+  return canvas;
+}
 
 // ── Convex hull (monotone chain) ──
 function convexHull(points) {
   if (points.length <= 2) return [...points];
   const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y);
-  const cross = (O, A, B) =>
-    (A.x - O.x) * (B.y - O.y) - (A.y - O.y) * (B.x - O.x);
+  const cross = (O, A, B) => (A.x - O.x) * (B.y - O.y) - (A.y - O.y) * (B.x - O.x);
   const lower = [];
   for (const p of sorted) {
-    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0)
-      lower.pop();
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
     lower.push(p);
   }
   const upper = [];
-  for (let i = sorted.length - 1; i >= 0; i--) {
-    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], sorted[i]) <= 0)
-      upper.pop();
+  for (let i = sorted.length - 1; i >= 0; i -= 1) {
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], sorted[i]) <= 0) upper.pop();
     upper.push(sorted[i]);
   }
   lower.pop();
@@ -61,7 +103,6 @@ function convexHull(points) {
   return lower.concat(upper);
 }
 
-// ── Expand hull outward from centroid ──
 function expandHull(hull, padding) {
   if (hull.length === 0) return hull;
   const cx = hull.reduce((s, p) => s + p.x, 0) / hull.length;
@@ -74,15 +115,13 @@ function expandHull(hull, padding) {
   });
 }
 
-// ── Draw smooth closed shape through hull points ──
 function drawSmoothHull(ctx, hull) {
   if (hull.length < 3) return;
-  ctx.beginPath();
-  // Start at midpoint of first edge
   const mid = (a, b) => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
   const start = mid(hull[hull.length - 1], hull[0]);
+  ctx.beginPath();
   ctx.moveTo(start.x, start.y);
-  for (let i = 0; i < hull.length; i++) {
+  for (let i = 0; i < hull.length; i += 1) {
     const curr = hull[i];
     const next = hull[(i + 1) % hull.length];
     const m = mid(curr, next);
@@ -91,26 +130,23 @@ function drawSmoothHull(ctx, hull) {
   ctx.closePath();
 }
 
-// ── Particle config ──
-const PARTICLES_PER_LINK = 2;
-const PARTICLE_SPEED = 0.004;
-const PARTICLE_RADIUS = 1.4;
+function groupKeyFor(node) {
+  if (node.collectionLabel) return `collection:${node.collectionLabel}`;
+  return `kind:${node.kind}`;
+}
 
-// ── Pre-generate nebula clouds ──
-const NEBULAE = [
-  { x: -200, y: -150, radius: 500, color: [100, 40, 200], opacity: 0.35 },
-  { x: 220, y: 80,   radius: 450, color: [30, 90, 200],  opacity: 0.30 },
-  { x: -60, y: 250,  radius: 400, color: [20, 160, 180],  opacity: 0.25 },
-  { x: 350, y: -220, radius: 360, color: [180, 30, 120],  opacity: 0.22 },
-  { x: -350, y: 60,  radius: 420, color: [50, 60, 200],   opacity: 0.20 },
-  { x: 50,  y: -50,  radius: 550, color: [60, 30, 140],   opacity: 0.18 },
-];
+function groupColor(key, nodes) {
+  if (key.startsWith("collection:")) return hexToRgb(getCollectionColor(key.slice("collection:".length)));
+  const sample = nodes[0];
+  return sample ? getNodeRgb(sample) : null;
+}
 
 export default function ConstellationGraph({
   graphData,
   neighborMap,
   hoveredNode,
   selectedNodeId,
+  highlight,
   onHoverNode,
   onClickNode,
   onZoomChange,
@@ -119,17 +155,53 @@ export default function ConstellationGraph({
 }) {
   const graphRef = useRef(null);
   const graphDataRef = useRef(graphData);
-  graphDataRef.current = graphData;
   const frameRef = useRef(0);
   const nodeBirthRef = useRef({});
   const groupCentroidsRef = useRef({});
+  const backgroundRef = useRef(null);
+
+  const highlightIds = useMemo(() => highlightNodeIds(highlight), [highlight]);
+  const hasHighlight = (highlight?.doc_ids?.length ?? 0) > 0;
+
+  // ForceGraph2D fires these callbacks from its own render/setup path, so the
+  // parent setState calls must be deferred out of that render pass.
+  const zoomTimerRef = useRef(null);
+  const handleZoomChange = useCallback(
+    (transform) => {
+      const k = transform?.k ?? 1;
+      clearTimeout(zoomTimerRef.current);
+      zoomTimerRef.current = setTimeout(() => onZoomChange?.(k), 80);
+    },
+    [onZoomChange]
+  );
+  const handleHoverNode = useCallback(
+    (node) => {
+      const id = node?.id ?? null;
+      queueMicrotask(() => onHoverNode?.(id));
+    },
+    [onHoverNode]
+  );
+
+  useEffect(
+    () => () => {
+      clearTimeout(zoomTimerRef.current);
+    },
+    []
+  );
+
+  const maxDegree = useMemo(() => {
+    const nodes = graphData?.nodes || [];
+    return nodes.reduce((max, node) => Math.max(max, node.degree || 0), 0);
+  }, [graphData]);
 
   // Refs for paint callbacks — avoids recreating callbacks on every hover
   const hoverRef = useRef(null);
   const selectedRef = useRef(null);
   const neighborSetRef = useRef(new Set());
+  const highlightRef = useRef(highlightIds);
+  const hasHighlightRef = useRef(hasHighlight);
+  const maxDegreeRef = useRef(maxDegree);
 
-  // Compute neighbor set for current hover
   const neighborSet = useMemo(() => {
     if (hoveredNode == null) return new Set();
     const s = new Set([hoveredNode]);
@@ -138,9 +210,16 @@ export default function ConstellationGraph({
     return s;
   }, [hoveredNode, neighborMap]);
 
-  hoverRef.current = hoveredNode;
-  selectedRef.current = selectedNodeId;
-  neighborSetRef.current = neighborSet;
+  // Paint callbacks read latest props through refs; sync after render.
+  useEffect(() => {
+    graphDataRef.current = graphData;
+    hoverRef.current = hoveredNode;
+    selectedRef.current = selectedNodeId;
+    neighborSetRef.current = neighborSet;
+    highlightRef.current = highlightIds;
+    hasHighlightRef.current = hasHighlight;
+    maxDegreeRef.current = maxDegree;
+  }, [graphData, hoveredNode, selectedNodeId, neighborSet, highlightIds, hasHighlight, maxDegree]);
 
   // ── Configure d3 forces ──
   useEffect(() => {
@@ -151,26 +230,27 @@ export default function ConstellationGraph({
       "radial",
       forceRadial(
         (node) => {
-          if (node.type === "folder") return 60 + (1 - node.importance) * 80;
-          return 120 + (1 - node.importance) * 280;
+          const degree = Math.min(node.degree || 0, 12);
+          if (node.kind === "entity") return 40 + (12 - degree) * 6;
+          return 110 + (12 - degree) * 18;
         },
         0,
         0
-      ).strength((node) => 0.3 + node.importance * 0.5)
+      ).strength((node) => (node.kind === "entity" ? 0.5 : 0.35))
     );
 
     fg.d3Force(
       "collide",
       forceCollide()
-        .radius((node) => nodeRadius(node) + 6)
+        .radius((node) => nodeRadius(node, maxDegreeRef.current) + 6)
         .strength(0.9)
-        .iterations(3)
+        .iterations(2)
     );
 
-    fg.d3Force("charge", forceManyBody().strength(-40).distanceMax(350));
+    fg.d3Force("charge", forceManyBody().strength(-45).distanceMax(350));
 
     const lf = fg.d3Force("link");
-    if (lf) lf.distance(80).strength(0.15);
+    if (lf) lf.distance(80).strength(0.12);
 
     fg.d3Force("center", null);
     fg.d3ReheatSimulation();
@@ -180,57 +260,50 @@ export default function ConstellationGraph({
   useEffect(() => {
     const fg = graphRef.current;
     if (!fg || !selectedNodeId) return;
-    const node = graphData.nodes.find((n) => n.id === selectedNodeId);
+    const node = graphData?.nodes?.find((n) => n.id === selectedNodeId);
     if (node && node.x != null) {
       fg.centerAt(node.x, node.y, 500);
       fg.zoom(2.2, 500);
     }
-  }, [selectedNodeId, graphData.nodes]);
+  }, [selectedNodeId, graphData]);
 
   // ── Node painter ──
   const paintNode = useCallback((node, ctx, globalScale) => {
     if (node.x == null || node.y == null) return;
 
-    const r = nodeRadius(node);
-    const color = getExtColor(node.ext);
-    const isFolder = node.type === "folder";
+    const r = nodeRadius(node, maxDegreeRef.current);
+    const color = getNodeColor(node);
+    const isEntity = node.kind === "entity";
     const hovered = hoverRef.current;
     const nSet = neighborSetRef.current;
     const selId = selectedRef.current;
+    const highlighted = highlightRef.current;
+    const dimForHighlight = hasHighlightRef.current && highlighted.size > 0 && !highlighted.has(node.id);
     const t = frameRef.current;
 
-    const dimmed = hovered != null && hovered !== node.id && !nSet.has(node.id);
+    const dimmedByHover = hovered != null && hovered !== node.id && !nSet.has(node.id);
     const isSelected = selId === node.id;
-
-    // ── Semantic zoom: fade out low-importance files when zoomed out ──
-    let zoomAlpha = 1;
-    if (!isFolder && !isSelected) {
-      if (globalScale < 1) {
-        const threshold = 1.1 - globalScale; // 0.4 at scale=0.7, 0.8 at scale=0.3
-        if (node.importance < threshold) {
-          zoomAlpha = Math.max(0, node.importance / threshold);
-        }
-      }
-    }
-    if (zoomAlpha < 0.05) return;
 
     // ── Entrance animation ──
     if (!nodeBirthRef.current[node.id]) {
       nodeBirthRef.current[node.id] = t;
     }
     const age = t - nodeBirthRef.current[node.id];
-    const entranceT = Math.min(age / 45, 1); // 45 frames (~0.75s)
-    const easeOut = 1 - Math.pow(1 - entranceT, 3); // cubic ease-out
-    const entranceScale = 0.2 + 0.8 * easeOut;
-    const entranceAlpha = easeOut;
-    const vr = r * entranceScale; // visual radius
+    const entranceT = Math.min(age / 12, 1);
+    const easeOut = 1 - Math.pow(1 - entranceT, 3);
+    const entranceScale = 0.75 + 0.25 * easeOut;
+    const entranceAlpha = 0.35 + 0.65 * easeOut;
+    const vr = r * entranceScale;
+
+    const alpha = Math.min(dimForHighlight ? 0.15 : 1, dimmedByHover ? 0.12 : 1) * entranceAlpha;
+    if (alpha < 0.01) return;
 
     ctx.save();
-    ctx.globalAlpha = (dimmed ? 0.12 : 1) * zoomAlpha * entranceAlpha;
+    ctx.globalAlpha = alpha;
 
     // ── Pulsing glow (selected: breathing, otherwise: static) ──
     const pulse = isSelected ? Math.sin(t * 0.06) * 0.35 + 1 : 1;
-    const glowR = vr * (isFolder ? 3.5 : 2.5) * pulse;
+    const glowR = vr * (isEntity ? 2.2 : 2.6) * pulse;
     const grad = ctx.createRadialGradient(node.x, node.y, vr * 0.3, node.x, node.y, glowR);
     const glowIntensity = isSelected ? "88" : "66";
     grad.addColorStop(0, color + glowIntensity);
@@ -246,15 +319,12 @@ export default function ConstellationGraph({
     ctx.arc(node.x, node.y, vr, 0, 2 * Math.PI);
     ctx.fillStyle = color;
     ctx.shadowColor = color;
-    ctx.shadowBlur = (isFolder ? 20 : 10) * (isSelected ? pulse : 1);
+    ctx.shadowBlur = (isEntity ? 8 : 10) * (isSelected ? pulse : 1);
     ctx.fill();
     ctx.shadowBlur = 0;
 
     // Specular
-    const inner = ctx.createRadialGradient(
-      node.x - vr * 0.25, node.y - vr * 0.25, 0,
-      node.x, node.y, vr
-    );
+    const inner = ctx.createRadialGradient(node.x - vr * 0.25, node.y - vr * 0.25, 0, node.x, node.y, vr);
     inner.addColorStop(0, "#ffffff88");
     inner.addColorStop(0.4, "#ffffff22");
     inner.addColorStop(1, "#ffffff00");
@@ -263,7 +333,7 @@ export default function ConstellationGraph({
     ctx.fillStyle = inner;
     ctx.fill();
 
-    // Selection ring (rotating dash + pulsing radius)
+    // Selection ring
     if (isSelected) {
       const ringR = vr + 3 + Math.sin(t * 0.06) * 1.5;
       ctx.beginPath();
@@ -277,18 +347,17 @@ export default function ConstellationGraph({
       ctx.lineDashOffset = 0;
     }
 
-    // Label — fade out when zoomed out for nebula feel
-    const labelAlpha = globalScale < 0.6 ? 0
-                     : globalScale < 1.2 ? (globalScale - 0.6) / 0.6
-                     : 1;
-    if (labelAlpha > 0.01 && (!dimmed || isFolder || isSelected)) {
+    // Label
+    const labelAlpha = globalScale < 0.6 ? 0 : globalScale < 1.2 ? (globalScale - 0.6) / 0.6 : 1;
+    const showLabel = labelAlpha > 0.01 && (!dimmedByHover || isSelected || isEntity || node.kind === "document");
+    if (showLabel) {
       const fontSize = Math.max(10 / globalScale, vr * 0.7);
       ctx.font = `${fontSize}px 'Inter', 'SF Pro', sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
-      const baseAlpha = dimmed ? 0.27 : 0.8;
+      const baseAlpha = dimmedByHover || dimForHighlight ? 0.3 : 0.82;
       ctx.fillStyle = `rgba(255,255,255,${(baseAlpha * labelAlpha).toFixed(2)})`;
-      ctx.fillText(node.name, node.x, node.y + vr + 3);
+      ctx.fillText(node.label, node.x, node.y + vr + 3);
     }
 
     ctx.restore();
@@ -302,20 +371,26 @@ export default function ConstellationGraph({
 
     const hovered = hoverRef.current;
     const nSet = neighborSetRef.current;
-    const dimmed = hovered != null && !nSet.has(source.id) && !nSet.has(target.id);
+    const highlighted = highlightRef.current;
+    const hasHighlightNow = hasHighlightRef.current;
 
-    // ── Compute Bezier control point (edge bundling) ──
+    const hoverDimmed = hovered != null && !nSet.has(source.id) && !nSet.has(target.id);
+    const highlightDimmed =
+      hasHighlightNow && highlighted.size > 0 && !highlighted.has(source.id) && !highlighted.has(target.id);
+    const dimmed = hoverDimmed || highlightDimmed;
+
     const centroids = groupCentroidsRef.current;
     const mx = (source.x + target.x) / 2;
     const my = (source.y + target.y) / 2;
-    let cpx, cpy;
-    if (source.group && source.group === target.group && centroids[source.group]) {
-      // Same group: curve toward group centroid
-      const c = centroids[source.group];
+    const sourceGroup = groupKeyFor(source);
+    const targetGroup = groupKeyFor(target);
+    let cpx;
+    let cpy;
+    if (sourceGroup === targetGroup && centroids[sourceGroup]) {
+      const c = centroids[sourceGroup];
       cpx = mx + (c.x - mx) * 0.4;
       cpy = my + (c.y - my) * 0.4;
     } else {
-      // Cross-group: offset perpendicular to make it visually distinct
       const dx = target.x - source.x;
       const dy = target.y - source.y;
       const len = Math.sqrt(dx * dx + dy * dy) || 1;
@@ -335,13 +410,11 @@ export default function ConstellationGraph({
     ctx.stroke();
     ctx.shadowBlur = 0;
 
-    // ── Animated particles (follow Bezier curve) ──
     if (!dimmed) {
       const t = frameRef.current;
-      for (let i = 0; i < PARTICLES_PER_LINK; i++) {
+      for (let i = 0; i < PARTICLES_PER_LINK; i += 1) {
         const phase = i / PARTICLES_PER_LINK;
         const p = (t * PARTICLE_SPEED + phase) % 1;
-        // Quadratic Bezier: B(t) = (1-t)²·P0 + 2(1-t)t·P1 + t²·P2
         const omp = 1 - p;
         const px = omp * omp * source.x + 2 * omp * p * cpx + p * p * target.x;
         const py = omp * omp * source.y + 2 * omp * p * cpy + p * p * target.y;
@@ -356,97 +429,72 @@ export default function ConstellationGraph({
 
   const paintPointerArea = useCallback((node, color, ctx) => {
     if (node.x == null || node.y == null) return;
-    const r = nodeRadius(node);
+    const r = nodeRadius(node, maxDegreeRef.current);
     ctx.beginPath();
     ctx.arc(node.x, node.y, r + 4, 0, 2 * Math.PI);
     ctx.fillStyle = color;
     ctx.fill();
   }, []);
 
-  // ── Background: Nebula clouds + Star field + Cluster hulls ──
-  const paintBackground = useCallback((ctx, globalScale) => {
-    frameRef.current += 1;
-    const t = frameRef.current;
+  // ── Background: pre-rendered nebula/star field + collection hulls ──
+  const paintBackground = useCallback((ctx) => {
+    if (!backgroundRef.current) backgroundRef.current = createBackgroundCanvas();
+    if (backgroundRef.current) {
+      const half = BACKGROUND_SIZE / 2;
+      ctx.drawImage(backgroundRef.current, -half, -half, BACKGROUND_SIZE, BACKGROUND_SIZE);
+    }
 
-    // ── Nebula clouds (screen blend for luminous glow) ──
+    frameRef.current += 1;
+    const frame = frameRef.current;
+
+    const nodes = graphDataRef.current?.nodes;
+    if (!nodes || nodes.length === 0) return;
+
+    // Centroids for edge bundling (cheap, every frame).
+    const groups = {};
+    for (const node of nodes) {
+      if (node.x == null || node.y == null) continue;
+      const key = groupKeyFor(node);
+      if (!groups[key]) groups[key] = [];
+      groups[key].push(node);
+    }
+
+    const centroids = {};
+    for (const [key, groupNodes] of Object.entries(groups)) {
+      centroids[key] = {
+        x: groupNodes.reduce((s, n) => s + n.x, 0) / groupNodes.length,
+        y: groupNodes.reduce((s, n) => s + n.y, 0) / groupNodes.length,
+      };
+    }
+    groupCentroidsRef.current = centroids;
+
+    if (nodes.length > MAX_HULL_NODES) return;
+    if (frame % HULL_FRAME_INTERVAL !== 0) return;
+
     ctx.save();
-    ctx.globalCompositeOperation = "screen";
-    for (const neb of NEBULAE) {
-      const grad = ctx.createRadialGradient(
-        neb.x, neb.y, 0,
-        neb.x, neb.y, neb.radius
-      );
-      const [r, g, b] = neb.color;
-      grad.addColorStop(0,   `rgba(${r},${g},${b},${neb.opacity})`);
-      grad.addColorStop(0.2, `rgba(${r},${g},${b},${neb.opacity * 0.7})`);
-      grad.addColorStop(0.5, `rgba(${r},${g},${b},${neb.opacity * 0.3})`);
-      grad.addColorStop(0.8, `rgba(${r},${g},${b},${neb.opacity * 0.08})`);
-      grad.addColorStop(1,   `rgba(${r},${g},${b},0)`);
-      ctx.beginPath();
-      ctx.arc(neb.x, neb.y, neb.radius, 0, Math.PI * 2);
-      ctx.fillStyle = grad;
+    for (const [key, groupNodes] of Object.entries(groups)) {
+      if (groupNodes.length < 3) continue;
+      const points = groupNodes.map((n) => ({ x: n.x, y: n.y }));
+      const hull = convexHull(points);
+      if (hull.length < 3) continue;
+      const expanded = expandHull(hull, 35);
+      const rgb = groupColor(key, groupNodes);
+      if (!rgb) continue;
+      const { r, g, b } = rgb;
+
+      drawSmoothHull(ctx, expanded);
+      ctx.fillStyle = `rgba(${r},${g},${b},0.07)`;
       ctx.fill();
+
+      drawSmoothHull(ctx, expanded);
+      ctx.strokeStyle = `rgba(${r},${g},${b},0.2)`;
+      ctx.lineWidth = 1;
+      ctx.shadowColor = `rgba(${r},${g},${b},0.35)`;
+      ctx.shadowBlur = 12;
+      ctx.stroke();
+      ctx.shadowBlur = 0;
     }
     ctx.restore();
-
-    // ── Star field ──
-    for (const star of STARS) {
-      const twinkle = Math.sin(t * star.twinkleSpeed + star.twinklePhase) * 0.3 + 0.7;
-      const alpha = star.opacity * twinkle;
-      ctx.beginPath();
-      ctx.arc(star.x, star.y, star.r / globalScale, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(220,230,255,${alpha.toFixed(3)})`;
-      ctx.fill();
-    }
-
-    // ── Cluster hulls + compute group centroids for edge bundling ──
-    const nodes = graphDataRef.current?.nodes;
-    if (nodes && nodes.length > 0) {
-      // Group nodes by cluster
-      const groups = {};
-      for (const node of nodes) {
-        if (node.x == null || node.y == null || !node.group) continue;
-        if (!groups[node.group]) groups[node.group] = [];
-        groups[node.group].push({ x: node.x, y: node.y });
-      }
-
-      // Store centroids for edge bundling (used by paintLink)
-      const centroids = {};
-      for (const [gn, pts] of Object.entries(groups)) {
-        centroids[gn] = {
-          x: pts.reduce((s, p) => s + p.x, 0) / pts.length,
-          y: pts.reduce((s, p) => s + p.y, 0) / pts.length,
-        };
-      }
-      groupCentroidsRef.current = centroids;
-
-      ctx.save();
-      for (const [groupName, pts] of Object.entries(groups)) {
-        if (pts.length < 3) continue;
-        const hullColor = GROUP_HULL_COLORS[groupName];
-        if (!hullColor) continue;
-
-        const hull = convexHull(pts);
-        if (hull.length < 3) continue;
-        const expanded = expandHull(hull, 35);
-
-        // Filled hull
-        drawSmoothHull(ctx, expanded);
-        const { r, g, b, a } = hullColor;
-        ctx.fillStyle = `rgba(${r},${g},${b},${a})`;
-        ctx.fill();
-
-        // Hull border glow
-        drawSmoothHull(ctx, expanded);
-        ctx.strokeStyle = `rgba(${r},${g},${b},${a * 2.5})`;
-        ctx.lineWidth = 1;
-        ctx.shadowColor = `rgba(${r},${g},${b},0.4)`;
-        ctx.shadowBlur = 12;
-        ctx.stroke();
-        ctx.shadowBlur = 0;
-      }
-      ctx.restore();
-    }
   }, []);
 
   return (
@@ -463,8 +511,10 @@ export default function ConstellationGraph({
       linkCanvasObject={paintLink}
       linkCanvasObjectMode={() => "replace"}
       onRenderFramePre={paintBackground}
-      onNodeHover={(node) => onHoverNode(node?.id ?? null)}
-      onNodeClick={(node) => onClickNode(node)}
+      onNodeHover={handleHoverNode}
+      onNodeClick={(node) => {
+        if (node) onClickNode?.(node);
+      }}
       onBackgroundClick={() => {
         const fg = graphRef.current;
         if (fg) {
@@ -472,15 +522,25 @@ export default function ConstellationGraph({
           fg.zoom(1, 500);
         }
       }}
-      onZoom={({ k }) => onZoomChange?.(k)}
-      cooldownTime={Infinity}
-      warmupTicks={100}
+      onZoom={handleZoomChange}
+      cooldownTicks={180}
+      warmupTicks={60}
       d3AlphaDecay={0.02}
-      d3AlphaMin={0}
+      d3AlphaMin={0.01}
       d3VelocityDecay={0.3}
-      enableNodeDrag={true}
+      enableNodeDrag
       minZoom={0.3}
       maxZoom={8}
     />
   );
+}
+
+function nodeRadius(node, maxDegree) {
+  const degree = Math.max(0, node.degree || 0);
+  const score = Math.min(1, Math.max(0, node.score || 0));
+  if (node.kind === "entity") {
+    return 3 + Math.min(4, Math.sqrt(degree) * 1.6 + score * 2);
+  }
+  const degreeNorm = maxDegree > 0 ? Math.min(1, degree / maxDegree) : 0;
+  return 5 + degreeNorm * 7 + score * 5;
 }

@@ -1,65 +1,85 @@
 import { useState, useEffect, useRef, useMemo } from "react";
 import { COLORS, getExtColor, getExtIcon } from "../data/theme";
 
+function nodeIcon(node) {
+  return node.kind === "entity" ? "✦" : getExtIcon(node.ext);
+}
+
+function nodeColor(node) {
+  return node.kind === "entity" ? COLORS.accentCyan : getExtColor(node.ext);
+}
+
 export default function SearchBar({ onSelectNode, onSearch, graphNodes = [] }) {
   const [query, setQuery] = useState("");
   const [isFocused, setIsFocused] = useState(false);
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef(null);
 
-  // Ctrl+K / Cmd+K to focus
+  // Ctrl/Cmd+K focuses search; Escape clears and closes.
   useEffect(() => {
     const onKey = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key === "k") {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         inputRef.current?.focus();
+        inputRef.current?.select();
       }
       if (e.key === "Escape") {
-        inputRef.current?.blur();
+        setQuery("");
         setIsFocused(false);
+        inputRef.current?.blur();
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Local fuzzy filter for autocomplete
+  // Suggestions come from backend node labels only.
   const suggestions = useMemo(() => {
-    if (!query.trim()) return [];
-    const lc = query.toLowerCase();
+    const needle = query.trim().toLowerCase();
+    if (!needle) return [];
     return graphNodes
-      .filter(
-        (n) =>
-          n.name.toLowerCase().includes(lc) ||
-          n.group.toLowerCase().includes(lc) ||
-          n.ext.toLowerCase().includes(lc)
-      )
+      .filter((node) => {
+        const label = (node.label || node.name || "").toLowerCase();
+        const topics = Array.isArray(node.topics) ? node.topics.join(" ").toLowerCase() : "";
+        const collection = (node.collectionLabel || "").toLowerCase();
+        return label.includes(needle) || topics.includes(needle) || collection.includes(needle);
+      })
       .slice(0, 8);
-  }, [query]);
+  }, [query, graphNodes]);
 
-  // Reset selection on suggestion change
-  useEffect(() => {
-    setSelectedIdx(0);
-  }, [suggestions.length]);
+  const commitSelection = (node) => {
+    onSelectNode?.(node);
+    setQuery("");
+    setIsFocused(false);
+    inputRef.current?.blur();
+  };
+
+  const runSearch = () => {
+    if (!query.trim()) return;
+    onSearch?.(query.trim());
+    setIsFocused(false);
+    inputRef.current?.blur();
+  };
 
   const handleKeyDown = (e) => {
     if (e.key === "ArrowDown") {
       e.preventDefault();
-      setSelectedIdx((i) => Math.min(i + 1, suggestions.length - 1));
+      setSelectedIdx((i) => Math.min(i + 1, Math.max(0, suggestions.length - 1)));
     } else if (e.key === "ArrowUp") {
       e.preventDefault();
       setSelectedIdx((i) => Math.max(i - 1, 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
       if (suggestions.length > 0 && suggestions[selectedIdx]) {
-        onSelectNode(suggestions[selectedIdx]);
-        setQuery("");
-        setIsFocused(false);
-        inputRef.current?.blur();
+        commitSelection(suggestions[selectedIdx]);
       } else if (query.trim()) {
-        // Semantic search — pass to backend
-        onSearch?.(query.trim());
+        runSearch();
       }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      setQuery("");
+      setIsFocused(false);
+      inputRef.current?.blur();
     }
   };
 
@@ -71,68 +91,71 @@ export default function SearchBar({ onSelectNode, onSearch, graphNodes = [] }) {
         style={{
           ...styles.bar,
           borderColor: isFocused ? COLORS.borderFocus : COLORS.border,
-          boxShadow: isFocused
-            ? `0 0 20px ${COLORS.accent}22, 0 4px 24px #00000066`
-            : "0 4px 24px #00000044",
+          boxShadow: isFocused ? `0 0 20px ${COLORS.accent}22, 0 4px 24px #00000066` : "0 4px 24px #00000044",
         }}
       >
         <span style={styles.icon}>🔍</span>
         <input
           ref={inputRef}
           type="text"
-          placeholder='Search files or ask "which file has feature X?"   (Ctrl+K)'
+          placeholder='Search documents or ask a question…   (Ctrl+K)'
           value={query}
-          onChange={(e) => setQuery(e.target.value)}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setSelectedIdx(0);
+          }}
           onFocus={() => setIsFocused(true)}
-          onBlur={() => setTimeout(() => setIsFocused(false), 200)}
+          onBlur={() => setTimeout(() => setIsFocused(false), 180)}
           onKeyDown={handleKeyDown}
           style={styles.input}
+          aria-label="Search documents"
         />
         {query && (
-          <span
+          <button
+            type="button"
             style={styles.clearBtn}
             onClick={() => {
               setQuery("");
               inputRef.current?.focus();
             }}
+            aria-label="Clear search"
           >
             ✕
-          </span>
+          </button>
         )}
       </div>
 
-      {/* Dropdown */}
-      {showDropdown && suggestions.length > 0 && (
-        <div style={styles.dropdown}>
+      {showDropdown && (
+        <div style={styles.dropdown} role="listbox">
           {suggestions.map((node, i) => (
-            <div
+            <button
               key={node.id}
+              type="button"
+              role="option"
+              aria-selected={i === selectedIdx}
               style={{
                 ...styles.suggestion,
-                background:
-                  i === selectedIdx ? COLORS.bgActive : "transparent",
+                background: i === selectedIdx ? COLORS.bgActive : "transparent",
               }}
               onMouseEnter={() => setSelectedIdx(i)}
               onMouseDown={(e) => {
                 e.preventDefault();
-                onSelectNode(node);
-                setQuery("");
-                setIsFocused(false);
+                commitSelection(node);
               }}
             >
-              <span style={{ marginRight: 6, fontSize: 13 }}>
-                {getExtIcon(node.ext)}
-              </span>
-              <span style={{ color: getExtColor(node.ext), fontWeight: 500 }}>
-                {node.name}
+              <span style={{ marginRight: 6, fontSize: 13 }}>{nodeIcon(node)}</span>
+              <span style={{ color: nodeColor(node), fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                {node.label || node.name}
               </span>
               <span style={styles.suggestionMeta}>
-                {node.group} · {(node.importance * 100).toFixed(0)}%
+                {node.collectionLabel || node.modality || node.kind}
               </span>
-            </div>
+            </button>
           ))}
-          {query.length > 2 && (
-            <div
+
+          {query.trim().length > 1 && (
+            <button
+              type="button"
               style={{
                 ...styles.suggestion,
                 borderTop: `1px solid ${COLORS.border}`,
@@ -140,30 +163,14 @@ export default function SearchBar({ onSelectNode, onSearch, graphNodes = [] }) {
               }}
               onMouseDown={(e) => {
                 e.preventDefault();
-                onSearch?.(query.trim());
+                runSearch();
               }}
             >
               <span style={{ marginRight: 6 }}>🧠</span>
-              Semantic search: "{query}"
+              Semantic search: “{query.trim()}”
               <span style={styles.suggestionMeta}>Enter ↵</span>
-            </div>
+            </button>
           )}
-        </div>
-      )}
-
-      {showDropdown && suggestions.length === 0 && query.length > 1 && (
-        <div style={styles.dropdown}>
-          <div
-            style={{ ...styles.suggestion, color: COLORS.accent }}
-            onMouseDown={(e) => {
-              e.preventDefault();
-              onSearch?.(query.trim());
-            }}
-          >
-            <span style={{ marginRight: 6 }}>🧠</span>
-            Semantic search: "{query}"
-            <span style={styles.suggestionMeta}>Enter ↵</span>
-          </div>
         </div>
       )}
     </div>
@@ -190,11 +197,7 @@ const styles = {
     backdropFilter: "blur(16px)",
     transition: "border-color 0.2s, box-shadow 0.2s",
   },
-  icon: {
-    fontSize: 18,
-    flexShrink: 0,
-    opacity: 0.6,
-  },
+  icon: { fontSize: 18, flexShrink: 0, opacity: 0.6 },
   input: {
     flex: 1,
     background: "none",
@@ -205,6 +208,8 @@ const styles = {
     fontFamily: "'Inter', 'SF Pro', sans-serif",
   },
   clearBtn: {
+    background: "none",
+    border: "none",
     color: COLORS.textMuted,
     cursor: "pointer",
     fontSize: 14,
@@ -224,16 +229,21 @@ const styles = {
   suggestion: {
     display: "flex",
     alignItems: "center",
+    width: "100%",
     padding: "10px 20px",
+    border: "none",
+    background: "transparent",
     cursor: "pointer",
     fontSize: 14,
     color: COLORS.text,
     transition: "background 0.1s",
+    textAlign: "left",
   },
   suggestionMeta: {
     marginLeft: "auto",
     fontSize: 11,
     color: COLORS.textMuted,
     paddingLeft: 12,
+    flexShrink: 0,
   },
 };
