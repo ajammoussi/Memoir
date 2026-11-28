@@ -22,7 +22,8 @@ from app.domain.models import (
 from app.ingestion.embeddings import ModelRuntime
 from app.ingestion.indexer import ChunkIndex
 from app.llm.ollama import OllamaClient
-from app.retrieval.citations import build_citations
+from app.retrieval import context as context_mod
+from app.retrieval.citations import build_citations, validate_citations
 from app.retrieval.graph_view import build_graph_view
 from app.retrieval.hybrid import group_by_doc, retrieve
 from app.retrieval.query_graph import analyze_query, run_query
@@ -164,9 +165,10 @@ async def answer_question(
 
     confidence = state.get("confidence") or _empty_confidence()
     citations = list(build_citations(pack)) if pack else []
-    report = state.get("citation_report")
-    used_ids = report.used if report else set()
-    citations = [citation for citation in citations if int(citation.id[1:]) in used_ids]
+    if pack is not None:
+        final_report = validate_citations(answer, context_mod.collect_evidence(pack))
+        used_ids = final_report.used
+        citations = [citation for citation in citations if int(citation.id[1:]) in used_ids]
     related = list(pack.related) if pack else []
 
     highlight_docs: list[uuid.UUID] = []

@@ -27,7 +27,11 @@ from app.llm.ollama import OllamaClient
 from app.llm.schemas import AnswerDraftSchema, QueryAnalysisSchema
 from app.retrieval import context as context_mod
 from app.retrieval.citations import (
+    content_tokens,
+    is_degenerate_answer,
+    normalize_citation_tags,
     related_coverage,
+    term_is_present,
     validate_citations,
     verify_claims,
 )
@@ -64,6 +68,7 @@ class QueryState(TypedDict, total=False):
     attempt: int
     strict_citations: bool
     strict_claims: bool
+    degenerate: bool
     warnings: list[str]
     missing: list[str]
     confidence: Confidence
@@ -90,6 +95,15 @@ INTENT_KEYWORDS: tuple[tuple[Intent, tuple[str, ...]], ...] = (
     (Intent.LIST, ("list", "which documents", "what documents", "show me")),
     (Intent.EXPLAIN, ("why", "explain", "how")),
 )
+
+
+def _clean_terms(values) -> tuple[str, ...]:
+    terms: list[str] = []
+    for value in values:
+        term = " ".join(str(value).replace("_", " ").split())
+        if term and term.casefold() not in {t.casefold() for t in terms}:
+            terms.append(term[:120])
+    return tuple(terms)
 
 
 def fallback_analysis(query: str) -> QueryAnalysis:
@@ -161,8 +175,13 @@ def compile_query_graph(ctx: QueryContext):
             for item in items:
                 names.setdefault(item["name"], set()).add(str(doc_id))
         actions: list[ActionRecord] = []
+        action_chunks: dict = {}
         if analysis.intent == Intent.ACTION.value:
             actions = await ctx.repos.actions.open_for_docs(evidence_docs, limit=10)
+            chunk_ids = [action.chunk_id for action in actions if action.chunk_id]
+            if chunk_ids:
+                hydrated = await ctx.repos.chunks.hydrate(chunk_ids)
+                action_chunks = {chunk_id: pair[0] for chunk_id, pair in hydrated.items()}
         pack = context_mod.build_pack(
             query=state["query"],
             analysis=analysis,
@@ -172,6 +191,7 @@ def compile_query_graph(ctx: QueryContext):
             history=state.get("history", []),
             settings=ctx.settings,
             evidence_entities=names,
+            action_chunks=action_chunks,
         )
         return {"pack": pack, "actions": actions}
 
@@ -206,12 +226,14 @@ def compile_query_graph(ctx: QueryContext):
             citation_report.coverage < CITATION_GATE or not citation_report.used
         )
         strict_claims = claim_report.support < CLAIM_GATE
+        degenerate = is_degenerate_answer(citation_report.cleaned)
         return {
             "citation_report": citation_report,
             "claim_report": claim_report,
             "related_coverage": coverage,
             "strict_citations": strict_citations,
             "strict_claims": strict_claims,
+            "degenerate": degenerate,
         }
 
     def should_retry(state: QueryState) -> str:
@@ -225,6 +247,7 @@ def compile_query_graph(ctx: QueryContext):
             citation_report.coverage < CITATION_GATE
             or claim_report.support < CLAIM_GATE
             or state.get("related_coverage", 1.0) < RELATED_GATE
+            or state.get("degenerate", False)
         ):
             return "retry"
         return "done"
@@ -238,7 +261,7 @@ def compile_query_graph(ctx: QueryContext):
         claim_report = state.get("claim_report") or verify_claims(
             citation_report.cleaned, evidence
         )
-        answer = citation_report.cleaned
+        answer = normalize_citation_tags(citation_report.cleaned)
         warnings: list[str] = []
         if citation_report.unknown:
             warnings.append("unknown_citations")
@@ -251,6 +274,12 @@ def compile_query_graph(ctx: QueryContext):
         if claim_report.support < CLAIM_GATE:
             warnings.append("weak_support")
             warnings.extend(f"weak: {sentence}" for sentence in claim_report.weak_sentences[:3])
+        if is_degenerate_answer(answer):
+            warnings.append("incomplete_answer")
+        if state["analysis"].intent == Intent.ACTION.value:
+            answer, action_notes = append_actions(answer, pack)
+            if action_notes:
+                warnings.append("actions_appended")
         if state.get("related_coverage", 1.0) < RELATED_GATE:
             answer, liaison_notes = append_liaison(answer, pack)
             if liaison_notes:
@@ -297,8 +326,8 @@ async def analyze_query(query: str, ctx: QueryContext) -> QueryAnalysis:
     if cached and cached.get("intent"):
         return QueryAnalysis(
             intent=str(cached["intent"]),
-            entities=tuple(cached.get("entities", [])),
-            keywords=tuple(cached.get("keywords", [])),
+            entities=_clean_terms(cached.get("entities", [])),
+            keywords=_clean_terms(cached.get("keywords", [])),
             modalities=tuple(cached.get("modalities", [])),
             source_ids=(),
             date_from=None,
@@ -331,8 +360,8 @@ async def analyze_query(query: str, ctx: QueryContext) -> QueryAnalysis:
             intent_value = Intent.LOOKUP.value
         analysis = QueryAnalysis(
             intent=intent_value,
-            entities=tuple(str(e)[:120] for e in data.get("entities", []) if str(e).strip())[:8],
-            keywords=tuple(str(k) for k in data.get("keywords", []))[:10],
+            entities=_clean_terms(data.get("entities", []))[:8],
+            keywords=_clean_terms(data.get("keywords", []))[:10],
             modalities=tuple(str(m) for m in data.get("modalities", []) if str(m)),
             source_ids=(),
             date_from=None,
@@ -370,8 +399,10 @@ async def synthesize_answer(
             timeout=ctx.settings.ollama_timeout_s,
         )
         answer = str(data.get("answer", "")).strip()
-        if answer:
+        if answer and not is_degenerate_answer(answer):
             return answer
+        if answer:
+            log.info("structured answer was a lead-in; retrying as plain prose")
     except LLMUnavailable as exc:
         log.info("structured answer failed, retrying plain chat: %s", exc)
     return await ctx.llm.chat(
@@ -396,14 +427,32 @@ def append_liaison(answer: str, pack: ContextPack) -> tuple[str, list[str]]:
     return f"{answer}\n\n{block}", notes
 
 
+def append_actions(answer: str, pack: ContextPack) -> tuple[str, list[str]]:
+    if not pack.actions:
+        return answer, []
+    answer_tokens = content_tokens(answer)
+    lines: list[str] = []
+    for action in pack.actions:
+        tokens = content_tokens(action.text)
+        if tokens and len(tokens & answer_tokens) / len(tokens) >= 0.6:
+            continue
+        tag = f" [{action.citation_id}]" if action.citation_id else ""
+        due = f", due {action.due_date.isoformat()}" if action.due_date else ""
+        lines.append(f"- **{action.file_name}** — {action.text} ({action.kind}{due}){tag}")
+        answer_tokens |= tokens
+    if not lines:
+        return answer, []
+    return f"{answer}\n\nAdditional open action items:\n" + "\n".join(lines), lines
+
+
 def compute_missing(query: str, analysis: QueryAnalysis, evidence: list) -> list[str]:
-    haystack = " ".join(item.text or item.quote for item in evidence).casefold()
+    haystack = " ".join(item.text or item.quote for item in evidence)
     missing: list[str] = []
     for entity in analysis.entities:
-        if entity.casefold() not in haystack and entity not in missing:
+        if not term_is_present(entity, haystack) and entity not in missing:
             missing.append(entity)
     for keyword in analysis.keywords:
-        if keyword.casefold() not in haystack and keyword not in missing:
+        if not term_is_present(keyword, haystack) and keyword not in missing:
             missing.append(keyword)
     if not evidence:
         missing.extend(term for term in query.split() if len(term) > 4 and term not in missing)

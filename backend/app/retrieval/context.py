@@ -14,6 +14,7 @@ from app.domain.models import (
     QueryAnalysis,
     RelationBrief,
 )
+from app.retrieval.citations import term_is_present
 from app.retrieval.expand import Expansion
 from app.settings import Settings
 
@@ -59,6 +60,7 @@ def build_pack(
     history: list[dict],
     settings: Settings,
     evidence_entities: dict[str, set[str]] | None = None,
+    action_chunks: dict | None = None,
 ) -> ContextPack:
     evidence: list[Evidence] = []
     budget = settings.max_context_tokens
@@ -73,10 +75,11 @@ def build_pack(
         used += cost
 
     related: list[RelationBrief] = []
+    running = len(evidence)
     for brief in expansion.related[: settings.max_related]:
         evidence_ids: list[Evidence] = []
         for item in brief.evidence[:2]:
-            citation_id = f"S{len(evidence) + len(evidence_ids) + 1}"
+            citation_id = f"S{running + 1}"
             evidence_ids.append(
                 Evidence(
                     citation_id=citation_id,
@@ -93,6 +96,7 @@ def build_pack(
                     text=item.text,
                 )
             )
+            running += 1
         used += sum(_tokens(e.quote) for e in evidence_ids)
         related.append(
             RelationBrief(
@@ -113,7 +117,36 @@ def build_pack(
 
     action_views: list[ActionView] = []
     if analysis.intent == Intent.ACTION:
-        for index, action in enumerate(actions[:MAX_ACTION_ITEMS]):
+        chunk_map = action_chunks or {}
+        seen_chunks: dict = {
+            item.chunk_id: item.citation_id
+            for item in [*evidence, *(e for brief in related for e in brief.evidence)]
+        }
+        for action in actions[:MAX_ACTION_ITEMS]:
+            citation_id: str | None = None
+            chunk = chunk_map.get(action.chunk_id) if action.chunk_id else None
+            if action.chunk_id and action.chunk_id in seen_chunks:
+                citation_id = seen_chunks[action.chunk_id]
+            elif chunk is not None:
+                running += 1
+                citation_id = f"S{running}"
+                seen_chunks[chunk.id] = citation_id
+                evidence.append(
+                    Evidence(
+                        citation_id=citation_id,
+                        chunk_id=chunk.id,
+                        doc_id=chunk.doc_id,
+                        doc_title=action.file_name,
+                        file_name=action.file_name,
+                        section_path=chunk.section_path,
+                        page_start=chunk.page_start,
+                        quote=chunk.text[:500].strip(),
+                        rerank_score=0.0,
+                        char_start=0,
+                        char_end=min(500, len(chunk.text)),
+                        text=chunk.text,
+                    )
+                )
             action_views.append(
                 ActionView(
                     id=action.id,
@@ -126,17 +159,17 @@ def build_pack(
                     evidence_quote=action.evidence_quote,
                     chunk_id=action.chunk_id,
                     status=action.status,
-                    citation_id=f"A{index + 1}",
+                    citation_id=citation_id,
                 )
             )
 
     entity_map = evidence_entities or {}
-    found_entities: set[str] = set()
-    for names in entity_map.values():
-        found_entities.update(name.casefold() for name in names)
+    all_names = [name for names in entity_map.values() for name in names]
     query_entities = tuple(analysis.entities)
     evidence_entity_names = tuple(
-        entity for entity in query_entities if entity.casefold() in found_entities
+        entity
+        for entity in query_entities
+        if any(term_is_present(entity, name) for name in all_names)
     )
 
     return ContextPack(

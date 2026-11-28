@@ -7,6 +7,7 @@ import re
 from app.domain.models import Citation, CitationReport, ClaimReport, ContextPack, Evidence
 
 CITATION_RE = re.compile(r"\[S(\d+)\]")
+CITATION_GROUP_RE = re.compile(r"\[(S\d+(?:\s*,\s*S\d+)+)\]")
 _SENTENCE_RE = re.compile(r"(?<=[.!?])\s+(?=[A-Z0-9\"'(\[])|(?<=[.!?])$")
 _NUMBER_RE = re.compile(r"\$?\d[\d,.]*\s?(?:%|percent|million|billion|k|m|bn)?", re.I)
 _WORD_RE = re.compile(r"[a-z0-9][a-z0-9_.-]*", re.I)
@@ -65,7 +66,24 @@ def _to_citation(item: Evidence) -> Citation:
     )
 
 
+def normalize_citation_tags(text: str) -> str:
+    """Rewrite grouped tags like [S1, S2] into [S1][S2] so one parser handles both."""
+
+    def _expand(match: re.Match[str]) -> str:
+        return "".join(f"[{part.strip()}]" for part in match.group(1).split(","))
+
+    return CITATION_GROUP_RE.sub(_expand, text)
+
+
+def term_is_present(term: str, haystack: str) -> bool:
+    tokens = content_tokens(term)
+    if not tokens:
+        return True
+    return len(tokens & content_tokens(haystack)) / len(tokens) >= 0.6
+
+
 def validate_citations(answer: str, evidence: list[Evidence]) -> CitationReport:
+    answer = normalize_citation_tags(answer)
     known = {int(item.citation_id[1:]) for item in evidence if item.citation_id.startswith("S")}
     used_all = {int(match) for match in CITATION_RE.findall(answer)}
     unknown = sorted(used_all - known)
@@ -129,6 +147,26 @@ def verify_claims(answer: str, evidence: list[Evidence]) -> ClaimReport:
     )
 
 
+DEGENERATE_ENDINGS = (":", "as follows:", "as follows.", "below:", "below.")
+_LEADIN_RE = re.compile(
+    r"(as follows|as below|the following|listed below|below)\s*[:.]?\s*$", re.IGNORECASE
+)
+
+
+def is_degenerate_answer(answer: str) -> bool:
+    """True for lead-ins that promise content but stop ('... are as follows:')."""
+    text = CITATION_RE.sub("", answer).strip()
+    text = re.sub(r"[*_`#>]+", "", text).strip()
+    if not text:
+        return True
+    if text.rstrip().endswith(":"):
+        return True
+    if _LEADIN_RE.search(text):
+        return True
+    words = re.findall(r"[A-Za-z0-9$%]+", text)
+    return len(words) < 12
+
+
 def related_coverage(answer: str, pack: ContextPack) -> float:
     expected = list(pack.expected_related_doc_ids)
     if not expected:
@@ -145,12 +183,16 @@ def related_coverage(answer: str, pack: ContextPack) -> float:
 
 
 __all__ = [
+    "CITATION_GROUP_RE",
     "CITATION_RE",
     "build_citations",
     "content_tokens",
+    "is_degenerate_answer",
+    "normalize_citation_tags",
     "numbers_in",
     "related_coverage",
     "split_sentences",
+    "term_is_present",
     "validate_citations",
     "verify_claims",
 ]

@@ -23,9 +23,9 @@ class RelatedNoteSchema(BaseModel):
 
 
 class AnswerDraftSchema(BaseModel):
+    """Single-field schema: extra fields let the model park prose outside `answer`."""
+
     answer: str
-    related_notes: list[RelatedNoteSchema] = Field(default_factory=list)
-    uncertainties: list[str] = Field(default_factory=list)
 
 
 class RelationItemSchema(BaseModel):

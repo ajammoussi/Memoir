@@ -79,3 +79,33 @@ def test_related_coverage_counts_named_documents():
     assert related_coverage("nothing relevant here", pack) == 0.0
     assert related_coverage("See pricing_experiments.md for the experiment.", pack) == 1.0
     assert collect_evidence(pack) == []
+
+
+def test_degenerate_lead_ins_are_detected():
+    from app.retrieval.citations import is_degenerate_answer
+
+    assert is_degenerate_answer("The metrics are as follows [S1]:")
+    assert is_degenerate_answer("Q3 revenue and churn are as follows [S1], [S2].")
+    assert is_degenerate_answer("See below [S1]:")
+    assert is_degenerate_answer("[S1].")
+    assert not is_degenerate_answer(
+        "Revenue grew 18% year over year to $2.9M [S1], while enterprise churn reached 4.2% [S2]."
+    )
+
+
+def test_grouped_citations_are_normalised_and_validated():
+    evidence = [_evidence("S1", "Revenue grew 18%."), _evidence("S2", "Churn reached 4.2%.")]
+    report = validate_citations("Revenue grew 18% [S1, S2]. Margins fell [S9].", evidence)
+    assert report.used == frozenset({1, 2})
+    assert "[S1][S2]" in report.cleaned
+    assert "[S9]" not in report.cleaned
+    assert report.unknown == (9,)
+
+
+def test_term_presence_uses_token_overlap():
+    from app.retrieval.citations import term_is_present
+
+    haystack = "The Q3 2025 revenue report covers enterprise growth and churn."
+    assert term_is_present("Q3 revenue growth", haystack)
+    assert term_is_present("enterprise churn", haystack)
+    assert not term_is_present("renewal call", haystack)
