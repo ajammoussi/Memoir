@@ -1,0 +1,12 @@
+{
+  "measured_at": "2026-11-28",
+  "mode": "retrieval-only",
+  "documents": 13,
+  "metrics": {
+    "recall@5": 1.0,
+    "mrr@10": 0.803,
+    "related_recall@3": 0.6364,
+    "liaison_coverage": 0.6364,
+    "collection_assignment": 1.0
+  }
+}
