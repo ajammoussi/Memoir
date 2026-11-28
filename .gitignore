@@ -27,6 +27,11 @@ build/
 Thumbs.db
 desktop.ini
 
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
 # Node
 node_modules/
 
@@ -38,6 +43,10 @@ logs/
 *.db
 *.sqlite
 *.sqlite3
+
+# UI data layer must stay tracked despite the generic data/ rule above
+!ui/src/data/
+!ui/src/data/**
 
 # Output (auto-generated graph exports — not tracked in git)
 backend/output/
@@ -64,6 +73,3 @@ temp/
 tmp/
 
 .venv*
-
-# Old / duplicate code
-file_handling/
