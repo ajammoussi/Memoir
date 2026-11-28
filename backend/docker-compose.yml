@@ -1,47 +1,37 @@
-version: "3.8"
+name: memoir
 
 services:
-  qdrant:
-    image: qdrant/qdrant:v1.7.4
-    ports:
-      - "${QDRANT_PORT:-6333}:6333"
-      - "6334:6334"
-    volumes:
-      - qdrant_data:/qdrant/storage
-    restart: unless-stopped
-
   postgres:
     image: postgres:16-alpine
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-aiminds}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-aiminds}
-      POSTGRES_DB: ${POSTGRES_DB:-aiminds}
+      POSTGRES_USER: memoir
+      POSTGRES_PASSWORD: memoir
+      POSTGRES_DB: memoir
     ports:
-      - "${POSTGRES_PORT:-5432}:5432"
+      - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
-    restart: unless-stopped
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-aiminds}"]
+      test: ["CMD-SHELL", "pg_isready -U memoir -d memoir"]
       interval: 5s
-      timeout: 5s
-      retries: 5
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
 
-  redis:
-    image: redis:7-alpine
+  qdrant:
+    image: qdrant/qdrant:v1.15.4
     ports:
-      - "${REDIS_PORT:-6379}:6379"
+      - "6333:6333"
+      - "6334:6334"
     volumes:
-      - redis_data:/data
-    command: redis-server --appendonly yes
-    restart: unless-stopped
+      - qdrant_data:/qdrant/storage
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "bash -c ':> /dev/tcp/127.0.0.1/6333' || exit 1"]
       interval: 5s
-      timeout: 5s
-      retries: 5
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
 
 volumes:
-  qdrant_data:
   postgres_data:
-  redis_data:
+  qdrant_data:
