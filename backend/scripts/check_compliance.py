@@ -65,7 +65,7 @@ def parse_params(size: str) -> float | None:
         digits = re.search(r"[\d.]+", size)
         return float(digits.group(0)) if digits else None
     value = float(match.group(1))
-    return value * 1_000 if match.group(2).upper() == "B" else value / 1000
+    return value if match.group(2).upper() == "B" else value / 1000
 
 
 def check_models(base_url: str) -> tuple[list[str], list[dict]]:
