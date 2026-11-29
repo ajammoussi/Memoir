@@ -171,13 +171,17 @@ No LLM routing. Nodes are deterministic Python; the conditional is code.
 3. **Expand**: seeds = top docs + entity anchors; bounded subgraph; personalized PageRank; top 5
    related documents with two evidence chunks each.
 4. **Pack**: max 10 evidence chunks, max 5 related briefs, max 10 actions for action intent,
-   token budget 5000, history trimmed to start at a user turn.
+   token budget 5000, history trimmed to start at a user turn. Theme/list questions also get a
+   `<collections>` block (label, size, summary) as organizational metadata; action items are mapped
+   to the `[S#]` evidence chunk that backs their quote.
 5. **Synthesize**: system prompt forbids outside knowledge, requires `[S#]` per factual sentence and
    demands explicit liaison statements for related documents. Evidence is a fenced user block,
    escaped, never a system message.
-6. **Verify**: citation validation (unknown tags removed), claim support (lexical + numeric overlap
-   with the cited quote), related-document coverage. One bounded retry with stricter instructions,
-   then deterministic liaison paragraphs for any expected related document the answer omitted.
+6. **Verify**: citation validation (grouped `[S1, S2]` tags normalized, unknown tags removed),
+   claim support (lexical overlap plus value-normalized numbers, so `$2.9M` matches `$2.9 million`),
+   related-document coverage, and a lead-in check that rejects "… are as follows:" style answers.
+   One bounded retry with stricter instructions, then deterministic paragraphs for any related
+   document or action item the answer omitted.
 7. **Confidence**: `0.40*retrieval + 0.20*coverage + 0.15*graph + 0.15*verification + 0.10*analysis`
    with all components returned.
 

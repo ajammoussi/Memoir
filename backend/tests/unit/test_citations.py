@@ -53,6 +53,14 @@ def test_claim_support_flags_numbers_absent_from_evidence():
     assert bad.weak_sentences
 
 
+def test_numbers_are_compared_by_value_not_spelling():
+    from app.retrieval.citations import numbers_in
+
+    assert numbers_in("$2.9 million") == numbers_in("$2.9M") == {"2.9e+06"}
+    assert numbers_in("4.2 percent") == numbers_in("4.2%") == {"4.2%"}
+    assert numbers_in("1.5 billion") == {"1.5e+09"}
+
+
 def test_uncited_sentences_lower_support():
     evidence = [_evidence("S1", "Pricing increased for enterprise accounts.")]
     report = verify_claims(
@@ -88,6 +96,9 @@ def test_degenerate_lead_ins_are_detected():
     assert is_degenerate_answer("Q3 revenue and churn are as follows [S1], [S2].")
     assert is_degenerate_answer("See below [S1]:")
     assert is_degenerate_answer("[S1].")
+    assert is_degenerate_answer(
+        "The workspace contains themes in its documentation. Here are the key themes with citations to support each claim."
+    )
     assert not is_degenerate_answer(
         "Revenue grew 18% year over year to $2.9M [S1], while enterprise churn reached 4.2% [S2]."
     )

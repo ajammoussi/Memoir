@@ -10,7 +10,6 @@ from langgraph.graph import END, START, StateGraph
 
 from app.db.repositories import Repos
 from app.domain.enums import Intent
-from app.domain.errors import LLMUnavailable
 from app.domain.models import (
     ActionRecord,
     ChunkHit,
@@ -24,7 +23,7 @@ from app.domain.models import (
 from app.ingestion.embeddings import ModelRuntime
 from app.ingestion.indexer import ChunkIndex
 from app.llm.ollama import OllamaClient
-from app.llm.schemas import AnswerDraftSchema, QueryAnalysisSchema
+from app.llm.schemas import QueryAnalysisSchema
 from app.retrieval import context as context_mod
 from app.retrieval.citations import (
     content_tokens,
@@ -182,6 +181,27 @@ def compile_query_graph(ctx: QueryContext):
             if chunk_ids:
                 hydrated = await ctx.repos.chunks.hydrate(chunk_ids)
                 action_chunks = {chunk_id: pair[0] for chunk_id, pair in hydrated.items()}
+        collections: list[dict] = []
+        lowered_query = state["query"].casefold()
+        wants_themes = (
+            "theme" in lowered_query
+            or "collection" in lowered_query
+            or "categor" in lowered_query
+            or analysis.intent in {Intent.LIST.value, Intent.SUMMARIZE.value}
+        )
+        if wants_themes:
+            from app.kg.collections import collection_facets
+
+            for collection in (await ctx.repos.collections.list())[:5]:
+                topics, _entities = await collection_facets(ctx.repos, collection.id)
+                collections.append(
+                    {
+                        "label": collection.label,
+                        "summary": collection.summary,
+                        "doc_count": collection.doc_count,
+                        "topics": topics,
+                    }
+                )
         pack = context_mod.build_pack(
             query=state["query"],
             analysis=analysis,
@@ -192,6 +212,7 @@ def compile_query_graph(ctx: QueryContext):
             settings=ctx.settings,
             evidence_entities=names,
             action_chunks=action_chunks,
+            collections=collections,
         )
         return {"pack": pack, "actions": actions}
 
@@ -276,10 +297,16 @@ def compile_query_graph(ctx: QueryContext):
             warnings.extend(f"weak: {sentence}" for sentence in claim_report.weak_sentences[:3])
         if is_degenerate_answer(answer):
             warnings.append("incomplete_answer")
+            if pack.collections or pack.actions:
+                answer = "The model could not produce a verified prose answer from this evidence."
         if state["analysis"].intent == Intent.ACTION.value:
             answer, action_notes = append_actions(answer, pack)
             if action_notes:
                 warnings.append("actions_appended")
+        if pack.collections:
+            answer, theme_notes = append_collections(answer, pack)
+            if theme_notes:
+                warnings.append("themes_appended")
         if state.get("related_coverage", 1.0) < RELATED_GATE:
             answer, liaison_notes = append_liaison(answer, pack)
             if liaison_notes:
@@ -391,20 +418,12 @@ async def analyze_query(query: str, ctx: QueryContext) -> QueryAnalysis:
 async def synthesize_answer(
     ctx: QueryContext, messages: list[dict], query: str
 ) -> str:
-    try:
-        data = await ctx.llm.chat_json(
-            messages,
-            schema=AnswerDraftSchema.model_json_schema(),
-            temperature=0.2,
-            timeout=ctx.settings.ollama_timeout_s,
-        )
-        answer = str(data.get("answer", "")).strip()
-        if answer and not is_degenerate_answer(answer):
-            return answer
-        if answer:
-            log.info("structured answer was a lead-in; retrying as plain prose")
-    except LLMUnavailable as exc:
-        log.info("structured answer failed, retrying plain chat: %s", exc)
+    """Plain prose synthesis.
+
+    Constrained JSON decoding on a 3B model intermittently fails inside Ollama
+    (500 after the grammar sampler gives up) and lets the model park content in
+    sibling fields. Prose plus citation parsing is both stabler and cheaper.
+    """
     return await ctx.llm.chat(
         messages, temperature=0.2, timeout=ctx.settings.ollama_timeout_s
     )
@@ -443,6 +462,22 @@ def append_actions(answer: str, pack: ContextPack) -> tuple[str, list[str]]:
     if not lines:
         return answer, []
     return f"{answer}\n\nAdditional open action items:\n" + "\n".join(lines), lines
+
+
+def append_collections(answer: str, pack: ContextPack) -> tuple[str, list[str]]:
+    if not pack.collections:
+        return answer, []
+    lowered = answer.casefold()
+    missing = [
+        item for item in pack.collections if item.get("label", "").casefold() not in lowered
+    ]
+    if not missing:
+        return answer, []
+    lines = [
+        f"- **{item.get('label', '')}** ({item.get('doc_count', 0)} documents) — {item.get('summary', '')}"
+        for item in missing
+    ]
+    return f"{answer}\n\nWorkspace themes:\n" + "\n".join(lines), lines
 
 
 def compute_missing(query: str, analysis: QueryAnalysis, evidence: list) -> list[str]:

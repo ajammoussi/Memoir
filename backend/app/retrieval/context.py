@@ -61,6 +61,7 @@ def build_pack(
     settings: Settings,
     evidence_entities: dict[str, set[str]] | None = None,
     action_chunks: dict | None = None,
+    collections: list[dict] | None = None,
 ) -> ContextPack:
     evidence: list[Evidence] = []
     budget = settings.max_context_tokens
@@ -180,6 +181,7 @@ def build_pack(
         evidence_entity_names=evidence_entity_names,
         history=tuple(history),
         expected_related_doc_ids=tuple(brief.doc_id for brief in related[:3]),
+        collections=tuple(collections or ()),
         truncated=len(hits) > len(evidence) or len(expansion.related) > len(related),
     )
 

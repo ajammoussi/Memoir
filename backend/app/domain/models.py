@@ -414,6 +414,7 @@ class ContextPack:
     evidence_entity_names: tuple[str, ...] = ()
     history: tuple[dict, ...] = ()
     expected_related_doc_ids: tuple[uuid.UUID, ...] = ()
+    collections: tuple[dict, ...] = ()
     truncated: bool = False
 
 

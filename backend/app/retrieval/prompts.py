@@ -77,6 +77,21 @@ def _actions_block(pack: ContextPack) -> str:
     return "\n".join(lines)
 
 
+def _collections_block(pack: ContextPack) -> str:
+    if not pack.collections:
+        return ""
+    lines = ["<collections>", "Workspace themes (organizational metadata; no citation required):"]
+    for item in pack.collections:
+        topics = ", ".join(item.get("topics", [])[:4])
+        lines.append(
+            f"- {escape_prompt_data(item.get('label', ''))} "
+            f"({item.get('doc_count', 0)} documents): {escape_prompt_data(item.get('summary', ''))}"
+            + (f" Topics: {escape_prompt_data(topics)}." if topics else "")
+        )
+    lines.append("</collections>")
+    return "\n".join(lines)
+
+
 def build_user_prompt(
     query: str, pack: ContextPack, *, strict_citations: bool = False, strict_claims: bool = False
 ) -> str:
@@ -94,6 +109,10 @@ def build_user_prompt(
     if related:
         lines.append("")
         lines.append(related)
+    collections = _collections_block(pack)
+    if collections:
+        lines.append("")
+        lines.append(collections)
     actions = _actions_block(pack)
     if actions:
         lines.append("")

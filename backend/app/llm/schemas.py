@@ -22,12 +22,6 @@ class RelatedNoteSchema(BaseModel):
     citations: list[str] = Field(default_factory=list)
 
 
-class AnswerDraftSchema(BaseModel):
-    """Single-field schema: extra fields let the model park prose outside `answer`."""
-
-    answer: str
-
-
 class RelationItemSchema(BaseModel):
     subject: str
     predicate: str
@@ -70,7 +64,6 @@ class SupportSchema(BaseModel):
 __all__ = [
     "ActionItemSchema",
     "ActionsSchema",
-    "AnswerDraftSchema",
     "CollectionLabelSchema",
     "QueryAnalysisSchema",
     "RelatedNoteSchema",

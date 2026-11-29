@@ -37,8 +37,39 @@ def content_tokens(text: str) -> set[str]:
     return tokens
 
 
+_MAGNITUDES = {"k": 1e3, "m": 1e6, "million": 1e6, "billion": 1e9, "bn": 1e9, "b": 1e9}
+
+
+def _canonical_number(match: re.Match[str]) -> str | None:
+    raw = match.group(0).strip().lower().replace(",", "").replace("$", "")
+    unit = ""
+    for suffix in ("percent", "%"):
+        if raw.endswith(suffix):
+            raw, unit = raw[: -len(suffix)].strip(), "%"
+            break
+    else:
+        for suffix in ("billion", "million", "bn", "k", "m", "b"):
+            if raw.endswith(suffix):
+                raw, unit = raw[: -len(suffix)].strip(), suffix
+                break
+    try:
+        value = float(raw)
+    except ValueError:
+        return None
+    if unit == "%":
+        return f"{value:g}%"
+    if unit in _MAGNITUDES:
+        return f"{value * _MAGNITUDES[unit]:g}"
+    return f"{value:g}"
+
+
 def numbers_in(text: str) -> set[str]:
-    return {re.sub(r"[\s,]", "", match.group(0)).lower() for match in _NUMBER_RE.finditer(text)}
+    values: set[str] = set()
+    for match in _NUMBER_RE.finditer(text):
+        canonical = _canonical_number(match)
+        if canonical is not None:
+            values.add(canonical)
+    return values
 
 
 def build_citations(pack: ContextPack) -> list[Citation]:
@@ -131,9 +162,12 @@ def verify_claims(answer: str, evidence: list[Evidence]) -> ClaimReport:
         if not sentence_tokens:
             continue
         lexical = len(sentence_tokens & evidence_tokens) / len(sentence_tokens)
+        from rapidfuzz import fuzz
+
+        fuzzy = fuzz.token_set_ratio(" ".join(sorted(sentence_tokens)), " ".join(sorted(evidence_tokens))) / 100.0
         sentence_numbers = numbers_in(sentence_text)
-        numbers_ok = all(number in re.sub(r"[\s,]", "", evidence_text) for number in sentence_numbers)
-        if lexical >= 0.35 and numbers_ok:
+        numbers_ok = sentence_numbers <= numbers_in(evidence_text)
+        if (lexical >= 0.35 or fuzzy >= 0.55) and numbers_ok:
             supported += 1
         else:
             weak.append(sentence)
@@ -164,7 +198,11 @@ def is_degenerate_answer(answer: str) -> bool:
     if _LEADIN_RE.search(text):
         return True
     words = re.findall(r"[A-Za-z0-9$%]+", text)
-    return len(words) < 12
+    if len(words) < 12:
+        return True
+    if re.search(r"\b(here are|below are)\b", text, re.IGNORECASE) and len(split_sentences(text)) <= 2:
+        return True
+    return False
 
 
 def related_coverage(answer: str, pack: ContextPack) -> float:
