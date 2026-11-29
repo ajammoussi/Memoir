@@ -80,6 +80,7 @@ class Settings(BaseSettings):
     ollama_vlm_model: str = "qwen2.5vl:3b"
     ollama_timeout_s: float = 120.0
     ollama_num_ctx: int = 8192
+    ollama_max_tokens: int = 700
     vlm_enabled: bool = True
     ocr_enabled: bool = True
     whisper_enabled: bool = True

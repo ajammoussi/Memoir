@@ -40,6 +40,7 @@ class OllamaClient:
             "options": {
                 "temperature": temperature,
                 "num_ctx": num_ctx or self.settings.ollama_num_ctx,
+                "num_predict": self.settings.ollama_max_tokens,
             },
         }
         if schema is not None:
@@ -116,7 +117,11 @@ class OllamaClient:
             "model": model or self.settings.ollama_chat_model,
             "prompt": prompt,
             "stream": False,
-            "options": {"temperature": temperature, "num_ctx": self.settings.ollama_num_ctx},
+            "options": {
+                "temperature": temperature,
+                "num_ctx": self.settings.ollama_num_ctx,
+                "num_predict": self.settings.ollama_max_tokens,
+            },
         }
         if schema is not None:
             payload["format"] = schema
