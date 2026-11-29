@@ -1,221 +1,96 @@
-/**
- * Theme colors and utilities for the UI
- */
+/** Design tokens and small display helpers shared by the workspace UI. */
 
-export const COLORS = {
-  // Background colors
-  bg: '#0a0a14',
-  bgPanel: '#0e0e1c',
-  bgHover: '#1a1a2e',
-  bgActive: '#242444',
-  bgInput: '#12121f',
-  
-  // Border colors
-  border: '#2a2a44',
-  borderSubtle: '#1a1a2a',
-  borderFocus: '#4a9eff',
-  
-  // Text colors
-  text: '#e8e8f0',
-  textDim: '#b8b8cc',
-  textMuted: '#8888aa',
-  textFaint: '#555577',
-  
-  // Accent colors
-  accent: '#4a9eff',
-  accentCyan: '#4ae8ff',
-  accentPurple: '#a855f7',
-  accentPink: '#ec4899',
-  accentGreen: '#10b981',
-  accentYellow: '#fbbf24',
-  accentOrange: '#f97316',
-  accentRed: '#ef4444',
+export const COLLECTION_COLORS = [
+  "#D8A657",
+  "#86A8A1",
+  "#8C93C9",
+  "#C58B7A",
+  "#9BB07A",
+  "#B58BC0",
+];
+
+export function hexToRgb(hex) {
+  const value = String(hex || "").replace("#", "");
+  return {
+    r: parseInt(value.slice(0, 2), 16) || 0,
+    g: parseInt(value.slice(2, 4), 16) || 0,
+    b: parseInt(value.slice(4, 6), 16) || 0,
+  };
+}
+
+function hashString(value) {
+  let hash = 0;
+  const text = String(value ?? "");
+  for (let i = 0; i < text.length; i += 1) {
+    hash = (hash * 31 + text.charCodeAt(i)) | 0;
+  }
+  return Math.abs(hash);
+}
+
+export function getCollectionColor(label) {
+  if (!label) return null;
+  return COLLECTION_COLORS[hashString(label) % COLLECTION_COLORS.length];
+}
+
+const EXT_COLORS = {
+  image: "#C58B7A",
+  table: "#9BB07A",
+  audio: "#B58BC0",
+  pdf: "#CF7A68",
+  doc: "#8C93C9",
+  code: "#86A8A1",
+  text: "#BDB8AC",
+  file: "#8D897E",
+  folder: "#D8A657",
+  entity: "#86A8A1",
 };
 
-/**
- * Get color for file extension
- */
 export function getExtColor(ext) {
-  const colorMap = {
-    // Programming languages
-    js: COLORS.accentYellow,
-    jsx: COLORS.accentYellow,
-    ts: COLORS.accent,
-    tsx: COLORS.accent,
-    py: COLORS.accent,
-    java: COLORS.accentOrange,
-    cpp: COLORS.accentPink,
-    c: COLORS.accentPink,
-    go: COLORS.accentCyan,
-    rs: COLORS.accentOrange,
-    rb: COLORS.accentRed,
-    php: COLORS.accentPurple,
-    swift: COLORS.accentOrange,
-    kt: COLORS.accentPurple,
-    
-    // Web
-    html: COLORS.accentOrange,
-    css: COLORS.accent,
-    scss: COLORS.accentPink,
-    sass: COLORS.accentPink,
-    less: COLORS.accent,
-    
-    // Data & Config
-    json: COLORS.accentYellow,
-    yaml: COLORS.accentPurple,
-    yml: COLORS.accentPurple,
-    xml: COLORS.accentOrange,
-    toml: COLORS.accentPurple,
-    ini: COLORS.textMuted,
-    conf: COLORS.textMuted,
-    config: COLORS.textMuted,
-    env: COLORS.accentGreen,
-    
-    // Documents
-    md: COLORS.textDim,
-    txt: COLORS.textDim,
-    pdf: COLORS.accentRed,
-    doc: COLORS.accent,
-    docx: COLORS.accent,
-    
-    // Images
-    png: COLORS.accentPink,
-    jpg: COLORS.accentPink,
-    jpeg: COLORS.accentPink,
-    gif: COLORS.accentPink,
-    svg: COLORS.accentYellow,
-    webp: COLORS.accentPink,
-    
-    // Media
-    mp4: COLORS.accentPurple,
-    mp3: COLORS.accentCyan,
-    wav: COLORS.accentCyan,
-    avi: COLORS.accentPurple,
-    mov: COLORS.accentPurple,
-    
-    // Archives
-    zip: COLORS.textMuted,
-    tar: COLORS.textMuted,
-    gz: COLORS.textMuted,
-    rar: COLORS.textMuted,
-    
-    // Folders
-    folder: COLORS.accent,
-  };
-  
-  return colorMap[ext?.toLowerCase()] || COLORS.textDim;
+  return EXT_COLORS[extKind(ext)] || EXT_COLORS.file;
 }
 
-/**
- * Get emoji icon for file extension
- */
-export function getExtIcon(ext) {
-  const iconMap = {
-    // Programming languages
-    js: '⚡',
-    jsx: '⚛️',
-    ts: '📘',
-    tsx: '⚛️',
-    py: '🐍',
-    java: '☕',
-    cpp: '⚙️',
-    c: '⚙️',
-    go: '🐹',
-    rs: '🦀',
-    rb: '💎',
-    php: '🐘',
-    swift: '🦅',
-    kt: '🎯',
-    
-    // Web
-    html: '🌐',
-    css: '🎨',
-    scss: '🎨',
-    sass: '🎨',
-    less: '🎨',
-    
-    // Data & Config
-    json: '📦',
-    yaml: '⚙️',
-    yml: '⚙️',
-    xml: '📄',
-    toml: '⚙️',
-    ini: '⚙️',
-    conf: '⚙️',
-    config: '⚙️',
-    env: '🔐',
-    
-    // Documents
-    md: '📝',
-    txt: '📄',
-    pdf: '📕',
-    doc: '📘',
-    docx: '📘',
-    
-    // Images
-    png: '🖼️',
-    jpg: '🖼️',
-    jpeg: '🖼️',
-    gif: '🎬',
-    svg: '🎨',
-    webp: '🖼️',
-    
-    // Media
-    mp4: '🎥',
-    mp3: '🎵',
-    wav: '🎵',
-    avi: '🎥',
-    mov: '🎥',
-    
-    // Archives
-    zip: '📦',
-    tar: '📦',
-    gz: '📦',
-    rar: '📦',
-    
-    // Folders
-    folder: '📁',
-  };
-  
-  return iconMap[ext?.toLowerCase()] || '📄';
+const EXT_KINDS = {
+  pdf: "pdf",
+  png: "image",
+  jpg: "image",
+  jpeg: "image",
+  webp: "image",
+  gif: "image",
+  svg: "image",
+  csv: "table",
+  xlsx: "table",
+  xls: "table",
+  mp3: "audio",
+  wav: "audio",
+  ogg: "audio",
+  m4a: "audio",
+  md: "text",
+  txt: "text",
+  rtf: "text",
+  doc: "doc",
+  docx: "doc",
+  py: "code",
+  js: "code",
+  jsx: "code",
+  ts: "code",
+  tsx: "code",
+  json: "code",
+  sh: "code",
+  sql: "code",
+};
+
+export function extKind(ext) {
+  if (!ext) return "file";
+  return EXT_KINDS[String(ext).toLowerCase()] || "file";
 }
 
-/**
- * Get a color gradient for importance visualization
- */
-export function getImportanceGradient(importance) {
-  if (importance < 0.3) return COLORS.textFaint;
-  if (importance < 0.5) return COLORS.textMuted;
-  if (importance < 0.7) return COLORS.accentCyan;
-  if (importance < 0.9) return COLORS.accent;
-  return COLORS.accentPink;
-}
-
-/**
- * Format file size for display
- */
-export function formatFileSize(bytes) {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-}
-
-/**
- * Format timestamp for display
- */
-export function formatTimestamp(timestamp) {
-  const date = new Date(timestamp);
-  const now = new Date();
-  const diffMs = now - date;
-  const diffMins = Math.floor(diffMs / (1000 * 60));
-  const diffHours = Math.floor(diffMs / (1000 * 60 * 60));
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-  
-  if (diffMins < 1) return 'just now';
-  if (diffMins < 60) return `${diffMins}m ago`;
-  if (diffHours < 24) return `${diffHours}h ago`;
-  if (diffDays < 7) return `${diffDays}d ago`;
-  
-  return date.toLocaleDateString();
+export function relativeTime(iso) {
+  if (!iso) return "—";
+  const time = new Date(iso).getTime();
+  if (!Number.isFinite(time)) return "—";
+  const seconds = Math.max(0, Math.floor((Date.now() - time) / 1000));
+  if (seconds < 45) return "just now";
+  if (seconds < 3600) return `${Math.floor(seconds / 60) ? `${Math.floor(seconds / 60)}m` : `${seconds}s`} ago`;
+  if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
+  return `${Math.floor(seconds / 86400)}d ago`;
 }

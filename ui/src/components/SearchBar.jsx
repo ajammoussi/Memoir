@@ -1,13 +1,7 @@
-import { useState, useEffect, useRef, useMemo } from "react";
-import { COLORS, getExtColor, getExtIcon } from "../data/theme";
-
-function nodeIcon(node) {
-  return node.kind === "entity" ? "✦" : getExtIcon(node.ext);
-}
-
-function nodeColor(node) {
-  return node.kind === "entity" ? COLORS.accentCyan : getExtColor(node.ext);
-}
+import { useEffect, useMemo, useRef, useState } from "react";
+import { IconArrowUpRight, IconClose, IconSearch } from "./icons";
+import FileIcon from "./FileIcon";
+import { getExtColor } from "../data/theme";
 
 export default function SearchBar({ onSelectNode, onSearch, graphNodes = [] }) {
   const [query, setQuery] = useState("");
@@ -15,7 +9,6 @@ export default function SearchBar({ onSelectNode, onSearch, graphNodes = [] }) {
   const [selectedIdx, setSelectedIdx] = useState(0);
   const inputRef = useRef(null);
 
-  // Ctrl/Cmd+K focuses search; Escape clears and closes.
   useEffect(() => {
     const onKey = (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
@@ -33,7 +26,6 @@ export default function SearchBar({ onSelectNode, onSearch, graphNodes = [] }) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  // Suggestions come from backend node labels only.
   const suggestions = useMemo(() => {
     const needle = query.trim().toLowerCase();
     if (!needle) return [];
@@ -47,18 +39,21 @@ export default function SearchBar({ onSelectNode, onSearch, graphNodes = [] }) {
       .slice(0, 8);
   }, [query, graphNodes]);
 
+  const close = () => {
+    setIsFocused(false);
+    inputRef.current?.blur();
+  };
+
   const commitSelection = (node) => {
     onSelectNode?.(node);
     setQuery("");
-    setIsFocused(false);
-    inputRef.current?.blur();
+    close();
   };
 
   const runSearch = () => {
     if (!query.trim()) return;
     onSearch?.(query.trim());
-    setIsFocused(false);
-    inputRef.current?.blur();
+    close();
   };
 
   const handleKeyDown = (e) => {
@@ -70,180 +65,93 @@ export default function SearchBar({ onSelectNode, onSearch, graphNodes = [] }) {
       setSelectedIdx((i) => Math.max(i - 1, 0));
     } else if (e.key === "Enter") {
       e.preventDefault();
-      if (suggestions.length > 0 && suggestions[selectedIdx]) {
-        commitSelection(suggestions[selectedIdx]);
-      } else if (query.trim()) {
-        runSearch();
-      }
+      if (suggestions.length > 0 && suggestions[selectedIdx]) commitSelection(suggestions[selectedIdx]);
+      else if (query.trim()) runSearch();
     } else if (e.key === "Escape") {
       e.preventDefault();
       setQuery("");
-      setIsFocused(false);
-      inputRef.current?.blur();
+      close();
     }
   };
 
   const showDropdown = isFocused && query.trim().length > 0;
 
   return (
-    <div style={styles.wrapper}>
-      <div
-        style={{
-          ...styles.bar,
-          borderColor: isFocused ? COLORS.borderFocus : COLORS.border,
-          boxShadow: isFocused ? `0 0 20px ${COLORS.accent}22, 0 4px 24px #00000066` : "0 4px 24px #00000044",
-        }}
-      >
-        <span style={styles.icon}>🔍</span>
+    <div className="search">
+      <div className="search-bar">
+        <IconSearch size={14} />
         <input
           ref={inputRef}
           type="text"
-          placeholder='Search documents or ask a question…   (Ctrl+K)'
+          placeholder="Search or ask…"
           value={query}
           onChange={(e) => {
             setQuery(e.target.value);
             setSelectedIdx(0);
           }}
           onFocus={() => setIsFocused(true)}
-          onBlur={() => setTimeout(() => setIsFocused(false), 180)}
+          onBlur={() => setTimeout(() => setIsFocused(false), 160)}
           onKeyDown={handleKeyDown}
-          style={styles.input}
           aria-label="Search documents"
         />
-        {query && (
+        {query ? (
           <button
             type="button"
-            style={styles.clearBtn}
+            className="search-clear"
             onClick={() => {
               setQuery("");
               inputRef.current?.focus();
             }}
             aria-label="Clear search"
           >
-            ✕
+            <IconClose size={12} />
           </button>
+        ) : (
+          <span className="search-shortcut">Ctrl K</span>
         )}
       </div>
 
       {showDropdown && (
-        <div style={styles.dropdown} role="listbox">
+        <div className="search-dropdown" role="listbox">
           {suggestions.map((node, i) => (
             <button
               key={node.id}
               type="button"
               role="option"
               aria-selected={i === selectedIdx}
-              style={{
-                ...styles.suggestion,
-                background: i === selectedIdx ? COLORS.bgActive : "transparent",
-              }}
+              className={`search-row ${i === selectedIdx ? "active" : ""}`}
               onMouseEnter={() => setSelectedIdx(i)}
               onMouseDown={(e) => {
                 e.preventDefault();
                 commitSelection(node);
               }}
             >
-              <span style={{ marginRight: 6, fontSize: 13 }}>{nodeIcon(node)}</span>
-              <span style={{ color: nodeColor(node), fontWeight: 500, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <span style={{ color: getExtColor(node.ext), display: "inline-flex" }}>
+                <FileIcon ext={node.ext} kind={node.kind} />
+              </span>
+              <span className="tree-name" style={{ color: "inherit" }}>
                 {node.label || node.name}
               </span>
-              <span style={styles.suggestionMeta}>
-                {node.collectionLabel || node.modality || node.kind}
+              <span className="search-row-meta">
+                {node.kind === "entity" ? node.entityType || "entity" : node.collectionLabel || node.modality || "document"}
               </span>
             </button>
           ))}
 
-          {query.trim().length > 1 && (
-            <button
-              type="button"
-              style={{
-                ...styles.suggestion,
-                borderTop: `1px solid ${COLORS.border}`,
-                color: COLORS.accent,
-              }}
-              onMouseDown={(e) => {
-                e.preventDefault();
-                runSearch();
-              }}
-            >
-              <span style={{ marginRight: 6 }}>🧠</span>
-              Semantic search: “{query.trim()}”
-              <span style={styles.suggestionMeta}>Enter ↵</span>
-            </button>
-          )}
+          <button
+            type="button"
+            className="search-row ask"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              runSearch();
+            }}
+          >
+            <IconArrowUpRight size={13} />
+            Ask “{query.trim()}”
+            <span className="search-row-meta">Enter</span>
+          </button>
         </div>
       )}
     </div>
   );
 }
-
-const styles = {
-  wrapper: {
-    position: "absolute",
-    bottom: 24,
-    left: "50%",
-    transform: "translateX(-50%)",
-    width: "min(700px, 85%)",
-    zIndex: 15,
-  },
-  bar: {
-    display: "flex",
-    alignItems: "center",
-    gap: 12,
-    background: `${COLORS.bgPanel}ee`,
-    border: `1px solid ${COLORS.border}`,
-    borderRadius: 14,
-    padding: "14px 20px",
-    backdropFilter: "blur(16px)",
-    transition: "border-color 0.2s, box-shadow 0.2s",
-  },
-  icon: { fontSize: 18, flexShrink: 0, opacity: 0.6 },
-  input: {
-    flex: 1,
-    background: "none",
-    border: "none",
-    outline: "none",
-    color: COLORS.text,
-    fontSize: 15,
-    fontFamily: "'Inter', 'SF Pro', sans-serif",
-  },
-  clearBtn: {
-    background: "none",
-    border: "none",
-    color: COLORS.textMuted,
-    cursor: "pointer",
-    fontSize: 14,
-    padding: "4px 6px",
-    borderRadius: 4,
-    flexShrink: 0,
-  },
-  dropdown: {
-    marginTop: 4,
-    background: `${COLORS.bgPanel}f5`,
-    border: `1px solid ${COLORS.border}`,
-    borderRadius: 10,
-    overflow: "hidden",
-    backdropFilter: "blur(16px)",
-    boxShadow: "0 8px 32px #00000066",
-  },
-  suggestion: {
-    display: "flex",
-    alignItems: "center",
-    width: "100%",
-    padding: "10px 20px",
-    border: "none",
-    background: "transparent",
-    cursor: "pointer",
-    fontSize: 14,
-    color: COLORS.text,
-    transition: "background 0.1s",
-    textAlign: "left",
-  },
-  suggestionMeta: {
-    marginLeft: "auto",
-    fontSize: 11,
-    color: COLORS.textMuted,
-    paddingLeft: 12,
-    flexShrink: 0,
-  },
-};

@@ -1,41 +1,26 @@
 import { useMemo, useState } from "react";
-import { COLORS, getExtColor, getExtIcon } from "../data/theme";
+import { getCollectionColor, getExtColor, relativeTime } from "../data/theme";
+import { IconChevron, IconFolder, IconLayers } from "./icons";
+import FileIcon from "./FileIcon";
 
-// ─── Explorer tree row ──────────────────────────────────────────────
-function TreeRow({
-  item,
-  depth,
-  selectedId,
-  onSelect,
-  collapsedIds,
-  onToggleExpand,
-}) {
+function TreeRow({ item, depth, selectedId, onSelect, collapsedIds, onToggleExpand }) {
   const isFolder = item.type === "folder";
   const isExpanded = !collapsedIds.has(item.id);
   const isSelected = selectedId === item.id;
-  const color = isFolder ? COLORS.accent : getExtColor(item.ext);
-  const icon = getExtIcon(item.ext);
 
   const activate = () => {
-    if (isFolder) {
-      onToggleExpand(item.id);
-      return;
-    }
-    onSelect(item);
+    if (isFolder) onToggleExpand(item.id);
+    else onSelect(item);
   };
 
   return (
-    <div
+    <button
+      type="button"
       role="treeitem"
       aria-expanded={isFolder ? isExpanded : undefined}
       aria-selected={isSelected}
-      tabIndex={0}
-      style={{
-        ...styles.item,
-        paddingLeft: 12 + depth * 14,
-        background: isSelected ? COLORS.bgActive : "transparent",
-        color: isSelected ? COLORS.text : COLORS.textDim,
-      }}
+      className={`tree-row ${isFolder ? "folder" : ""} ${isSelected ? "selected" : ""}`}
+      style={{ paddingLeft: 12 + depth * 14 }}
       onClick={activate}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -49,23 +34,23 @@ function TreeRow({
           onToggleExpand(item.id);
         }
       }}
-      onMouseEnter={(e) => {
-        if (!isSelected) e.currentTarget.style.background = COLORS.bgHover;
-      }}
-      onMouseLeave={(e) => {
-        if (!isSelected) e.currentTarget.style.background = "transparent";
-      }}
     >
-      <span style={{ ...styles.arrow, opacity: isFolder ? 1 : 0 }}>
-        {isFolder ? (isExpanded ? "▾" : "▸") : ""}
+      <span className={`tree-chevron ${isFolder && isExpanded ? "open" : ""}`} style={{ opacity: isFolder ? 1 : 0 }}>
+        <IconChevron size={11} />
       </span>
-      <span style={{ fontSize: 13, marginRight: 5, color }}>{icon}</span>
-      <span style={styles.name}>{item.name}</span>
-      {item.collectionLabel && !isFolder && (
-        <span style={styles.collectionTag} title={item.collectionLabel} />
+      <span className="tree-icon" style={{ color: isFolder ? "var(--muted)" : getExtColor(item.ext) }}>
+        {isFolder ? <IconFolder size={14} /> : <FileIcon ext={item.ext} />}
+      </span>
+      <span className="tree-name">{item.name}</span>
+      {!isFolder && item.enriching && (
+        <span className="enrich-dot" title="Mapping connections…" aria-label="Mapping connections" />
       )}
-      {isFolder && <span style={styles.countBadge}>{item.children?.length ?? 0}</span>}
-    </div>
+      {isFolder ? (
+        <span className="tree-count">{item.children?.length ?? 0}</span>
+      ) : (
+        item.numChunks > 0 && <span className="tree-count">{item.numChunks}</span>
+      )}
+    </button>
   );
 }
 
@@ -76,10 +61,9 @@ function filterTree(tree, filterText, collectionId) {
     .map((folder) => {
       const children = (folder.children || []).filter((child) => {
         const nameMatch = !needle || child.name.toLowerCase().includes(needle);
-        const topicMatch =
-          needle && Array.isArray(child.topics)
-            ? child.topics.some((topic) => topic.toLowerCase().includes(needle))
-            : false;
+        const topicMatch = needle && Array.isArray(child.topics)
+          ? child.topics.some((topic) => topic.toLowerCase().includes(needle))
+          : false;
         const collectionMatch = !collectionId || child.collectionId === collectionId;
         return (nameMatch || topicMatch) && collectionMatch;
       });
@@ -96,9 +80,10 @@ export default function LeftSidebar({
   collections = [],
   actions = [],
   graphNodes = [],
-  width,
+  workspaceStatus = null,
+  onAddSource,
 }) {
-  const [activeTab, setActiveTab] = useState("explorer");
+  const [activeTab, setActiveTab] = useState("library");
   const [nodeKind, setNodeKind] = useState("documents");
   const [collapsedIds, setCollapsedIds] = useState(new Set());
   const [filterText, setFilterText] = useState("");
@@ -119,29 +104,26 @@ export default function LeftSidebar({
   );
 
   const entityNodes = useMemo(
-    () =>
-      graphNodes
-        .filter((node) => node.kind === "entity")
-        .sort((a, b) => (b.degree ?? 0) - (a.degree ?? 0)),
+    () => graphNodes.filter((node) => node.kind === "entity").sort((a, b) => (b.degree ?? 0) - (a.degree ?? 0)),
     [graphNodes]
   );
 
-  const activeCollection = collections.find((collection) => collection.id === activeCollectionId) || null;
+  const activeJobs = (workspaceStatus?.jobs?.running ?? 0) + (workspaceStatus?.jobs?.queued ?? 0);
 
   return (
-    <div style={{ ...styles.sidebar, width }}>
-      <div style={styles.tabRow} role="tablist">
+    <aside className="library">
+      <div className="library-tabs" role="tablist">
         {[
-          { key: "explorer", label: "Explorer" },
-          { key: "themes", label: `Themes${collections.length ? ` (${collections.length})` : ""}` },
-          { key: "actions", label: `Actions${actions.length ? ` (${actions.length})` : ""}` },
+          { key: "library", label: "Library" },
+          { key: "themes", label: `Themes${collections.length ? ` ${collections.length}` : ""}` },
+          { key: "actions", label: `Actions${actions.length ? ` ${actions.length}` : ""}` },
         ].map((tab) => (
           <button
             key={tab.key}
             type="button"
             role="tab"
             aria-selected={activeTab === tab.key}
-            style={{ ...styles.tabBtn, ...(activeTab === tab.key ? styles.tabBtnActive : {}) }}
+            className={`library-tab ${activeTab === tab.key ? "active" : ""}`}
             onClick={() => setActiveTab(tab.key)}
           >
             {tab.label}
@@ -149,55 +131,39 @@ export default function LeftSidebar({
         ))}
       </div>
 
-      {activeTab === "explorer" && (
+      {activeTab === "library" && (
         <>
-          <div style={styles.kindRow} role="group" aria-label="Node kinds">
+          <div className="library-sub" role="group" aria-label="Node kinds">
             <button
               type="button"
-              style={{ ...styles.kindBtn, ...(nodeKind === "documents" ? styles.kindBtnActive : {}) }}
+              className={nodeKind === "documents" ? "active" : ""}
               onClick={() => setNodeKind("documents")}
             >
-              Documents
+              Documents<span className="mono">{fileTree.reduce((sum, folder) => sum + (folder.children?.length ?? 0), 0)}</span>
             </button>
             <button
               type="button"
-              style={{ ...styles.kindBtn, ...(nodeKind === "entities" ? styles.kindBtnActive : {}) }}
+              className={nodeKind === "entities" ? "active" : ""}
               onClick={() => setNodeKind("entities")}
             >
-              Entities ({entityNodes.length})
+              Entities<span className="mono">{entityNodes.length}</span>
             </button>
           </div>
 
           {nodeKind === "documents" ? (
             <>
-              <div style={styles.filterRow}>
+              <div className="library-filter">
                 <input
                   type="text"
-                  placeholder="Filter documents or topics…"
+                  placeholder="Filter documents…"
                   value={filterText}
                   onChange={(e) => setFilterText(e.target.value)}
-                  style={styles.filterInput}
                   aria-label="Filter documents"
                 />
               </div>
-
-              {activeCollection && (
-                <div style={styles.activeFilter}>
-                  <span>Theme: {activeCollection.label}</span>
-                  <button
-                    type="button"
-                    style={styles.clearFilter}
-                    onClick={() => setActiveCollectionId(null)}
-                    aria-label="Clear theme filter"
-                  >
-                    ✕
-                  </button>
-                </div>
-              )}
-
-              <div style={styles.treeContainer} role="tree" aria-label="Workspace documents">
+              <div className="library-scroll" role="tree" aria-label="Workspace documents">
                 {filteredTree.length === 0 && (
-                  <div style={styles.placeholderSmall}>
+                  <div className="tree-empty">
                     {fileTree.length === 0 ? "No documents indexed yet" : "No documents match this filter"}
                   </div>
                 )}
@@ -228,32 +194,24 @@ export default function LeftSidebar({
               </div>
             </>
           ) : (
-            <div style={styles.treeContainer} role="tree" aria-label="Workspace entities">
-              {entityNodes.length === 0 && <div style={styles.placeholderSmall}>No entities extracted yet</div>}
+            <div className="library-scroll" role="tree" aria-label="Workspace entities">
+              {entityNodes.length === 0 && <div className="tree-empty">No entities extracted yet</div>}
               {entityNodes.map((node) => (
-                <div
+                <button
                   key={node.id}
+                  type="button"
                   role="treeitem"
                   aria-selected={selectedNodeId === node.id}
-                  tabIndex={0}
-                  style={{
-                    ...styles.item,
-                    background: selectedNodeId === node.id ? COLORS.bgActive : "transparent",
-                    color: selectedNodeId === node.id ? COLORS.text : COLORS.textDim,
-                  }}
+                  className={`entity-row ${selectedNodeId === node.id ? "selected" : ""}`}
                   onClick={() => onSelectNode?.(node)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      onSelectNode?.(node);
-                    }
-                  }}
                 >
-                  <span style={styles.arrow}>✦</span>
-                  <span style={{ ...styles.name, color: COLORS.accentCyan }}>{node.label}</span>
-                  <span style={styles.entityKind}>{node.entityType || "entity"}</span>
-                  <span style={styles.countBadge}>{node.degree ?? 0}</span>
-                </div>
+                  <span style={{ color: "var(--verdigris)", display: "inline-flex" }}>
+                    <IconLayers size={14} />
+                  </span>
+                  <span className="tree-name">{node.label}</span>
+                  <span className="entity-type">{node.entityType || "entity"}</span>
+                  <span className="tree-count">{node.degree ?? 0}</span>
+                </button>
               ))}
             </div>
           )}
@@ -261,33 +219,27 @@ export default function LeftSidebar({
       )}
 
       {activeTab === "themes" && (
-        <div style={styles.treeContainer}>
-          {collections.length === 0 && <div style={styles.placeholderSmall}>No themes computed yet</div>}
+        <div className="library-scroll">
+          {collections.length === 0 && <div className="tree-empty">No themes computed yet</div>}
           {collections.map((collection) => {
             const isActive = collection.id === activeCollectionId;
             return (
               <button
                 key={collection.id}
                 type="button"
-                style={{ ...styles.themeCard, ...(isActive ? styles.themeCardActive : {}) }}
+                className={`theme-row ${isActive ? "active" : ""}`}
                 onClick={() => {
                   setActiveCollectionId(isActive ? null : collection.id);
                   setNodeKind("documents");
-                  setActiveTab("explorer");
+                  setActiveTab("library");
                 }}
               >
-                <div style={styles.themeHead}>
-                  <span style={styles.themeLabel}>{collection.label}</span>
-                  <span style={styles.countBadge}>{collection.doc_count ?? 0}</span>
+                <div className="theme-head">
+                  <span className="theme-dot" style={{ background: getCollectionColor(collection.label) }} />
+                  <span className="theme-label">{collection.label}</span>
+                  <span className="tree-count">{collection.doc_count ?? 0}</span>
                 </div>
-                {collection.summary && <div style={styles.themeSummary}>{collection.summary}</div>}
-                {Array.isArray(collection.top_topics) && collection.top_topics.length > 0 && (
-                  <div style={styles.chipRow}>
-                    {collection.top_topics.slice(0, 5).map((topic) => (
-                      <span key={topic} style={styles.chip}>{topic}</span>
-                    ))}
-                  </div>
-                )}
+                {collection.summary && <div className="theme-summary">{collection.summary}</div>}
               </button>
             );
           })}
@@ -295,178 +247,34 @@ export default function LeftSidebar({
       )}
 
       {activeTab === "actions" && (
-        <div style={styles.treeContainer}>
-          {actions.length === 0 && <div style={styles.placeholderSmall}>No open action items</div>}
+        <div className="library-scroll">
+          {actions.length === 0 && <div className="tree-empty">No open action items</div>}
           {actions.map((action) => (
-            <button
-              key={action.id}
-              type="button"
-              style={styles.actionCard}
-              onClick={() => onSelectAction?.(action)}
-            >
-              <div style={styles.actionText}>{action.text}</div>
-              <div style={styles.actionMeta}>
-                <span style={styles.actionKind}>{action.kind}</span>
-                {action.due_date && <span style={styles.dueBadge}>due {action.due_date}</span>}
-                <span style={styles.actionDoc}>{action.file_name}</span>
+            <button key={action.id} type="button" className="action-row" onClick={() => onSelectAction?.(action)}>
+              <span className="action-kind">{action.kind}</span>
+              <div className="action-text">{action.text}</div>
+              <div className="action-meta">
+                {action.due_date && <span>due {action.due_date}</span>}
+                {action.file_name && <span>{action.file_name}</span>}
               </div>
-              {action.evidence_quote && <div style={styles.actionQuote}>“{action.evidence_quote}”</div>}
             </button>
           ))}
         </div>
       )}
-    </div>
+
+      <div className="library-footer">
+        <button type="button" className="ghost-btn library-add" onClick={onAddSource}>
+          + Add source
+        </button>
+        <div className="activity-line">
+          <span className="status-dot" style={{ background: activeJobs > 0 ? "var(--brass)" : "var(--faint)" }} />
+          {activeJobs > 0 ? (
+            <span className="active">Indexing {activeJobs} file{activeJobs === 1 ? "" : "s"}…</span>
+          ) : (
+            <span>Index idle · {relativeTime(workspaceStatus?.last_indexed_at)}</span>
+          )}
+        </div>
+      </div>
+    </aside>
   );
 }
-
-const styles = {
-  sidebar: {
-    background: COLORS.bgPanel,
-    borderRight: `1px solid ${COLORS.border}`,
-    display: "flex",
-    flexDirection: "column",
-    overflow: "hidden",
-    height: "100%",
-  },
-  tabRow: { display: "flex", borderBottom: `1px solid ${COLORS.border}`, padding: "0 2px" },
-  tabBtn: {
-    flex: 1,
-    background: "none",
-    border: "none",
-    color: COLORS.textMuted,
-    fontSize: 10,
-    padding: "9px 4px",
-    cursor: "pointer",
-    borderBottom: "2px solid transparent",
-    whiteSpace: "nowrap",
-  },
-  tabBtnActive: { color: COLORS.accentCyan, borderBottomColor: COLORS.accentCyan },
-  kindRow: { display: "flex", gap: 4, padding: "8px 8px 0" },
-  kindBtn: {
-    flex: 1,
-    background: "transparent",
-    border: `1px solid ${COLORS.border}`,
-    color: COLORS.textMuted,
-    fontSize: 10,
-    padding: "5px 6px",
-    borderRadius: 5,
-    cursor: "pointer",
-  },
-  kindBtnActive: { background: COLORS.bgActive, color: COLORS.text, borderColor: COLORS.accentCyan + "66" },
-  filterRow: { padding: "8px 8px 4px" },
-  filterInput: {
-    width: "100%",
-    background: COLORS.bgInput,
-    border: `1px solid ${COLORS.border}`,
-    borderRadius: 6,
-    color: COLORS.text,
-    fontSize: 12,
-    padding: "6px 10px",
-    outline: "none",
-  },
-  activeFilter: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    margin: "0 8px 6px",
-    padding: "5px 8px",
-    background: `${COLORS.accentCyan}12`,
-    border: `1px solid ${COLORS.accentCyan}33`,
-    borderRadius: 5,
-    fontSize: 10,
-    color: COLORS.accentCyan,
-  },
-  clearFilter: {
-    background: "none",
-    border: "none",
-    color: COLORS.accentCyan,
-    cursor: "pointer",
-    fontSize: 11,
-  },
-  treeContainer: { flex: 1, overflowY: "auto", overflowX: "hidden", paddingBottom: 20 },
-  item: {
-    display: "flex",
-    alignItems: "center",
-    gap: 2,
-    padding: "4px 8px",
-    cursor: "pointer",
-    fontSize: 12,
-    transition: "background 0.1s",
-    userSelect: "none",
-  },
-  arrow: { width: 14, fontSize: 10, color: COLORS.textMuted, textAlign: "center", flexShrink: 0 },
-  name: { flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" },
-  entityKind: { fontSize: 9, color: COLORS.textFaint, marginRight: 4 },
-  collectionTag: {
-    width: 6,
-    height: 6,
-    borderRadius: "50%",
-    background: COLORS.accentCyan,
-    opacity: 0.7,
-    marginRight: 4,
-    flexShrink: 0,
-  },
-  countBadge: { fontSize: 9, color: COLORS.textMuted, minWidth: 14, textAlign: "right" },
-  placeholderSmall: { padding: "20px 12px", fontSize: 11, color: COLORS.textMuted, textAlign: "center" },
-  themeCard: {
-    display: "block",
-    width: "calc(100% - 16px)",
-    margin: "8px 8px 0",
-    textAlign: "left",
-    background: COLORS.bgInput,
-    border: `1px solid ${COLORS.border}`,
-    borderRadius: 8,
-    padding: "9px 10px",
-    cursor: "pointer",
-  },
-  themeCardActive: { borderColor: `${COLORS.accentCyan}88`, background: `${COLORS.accentCyan}0f` },
-  themeHead: { display: "flex", alignItems: "center", justifyContent: "space-between", gap: 8 },
-  themeLabel: { fontSize: 12, fontWeight: 600, color: COLORS.text },
-  themeSummary: { fontSize: 10, color: COLORS.textMuted, lineHeight: 1.5, marginTop: 4 },
-  chipRow: { display: "flex", flexWrap: "wrap", gap: 4, marginTop: 6 },
-  chip: {
-    fontSize: 9,
-    color: COLORS.textDim,
-    background: COLORS.bgActive,
-    border: `1px solid ${COLORS.border}`,
-    padding: "2px 6px",
-    borderRadius: 999,
-  },
-  actionCard: {
-    display: "block",
-    width: "calc(100% - 16px)",
-    margin: "8px 8px 0",
-    textAlign: "left",
-    background: COLORS.bgInput,
-    border: `1px solid ${COLORS.border}`,
-    borderRadius: 8,
-    padding: "9px 10px",
-    cursor: "pointer",
-  },
-  actionText: { fontSize: 11, color: COLORS.text, lineHeight: 1.45 },
-  actionMeta: { display: "flex", alignItems: "center", gap: 5, marginTop: 5, flexWrap: "wrap" },
-  actionKind: {
-    fontSize: 9,
-    color: COLORS.accentYellow,
-    border: `1px solid ${COLORS.accentYellow}44`,
-    borderRadius: 999,
-    padding: "1px 6px",
-    textTransform: "uppercase",
-  },
-  dueBadge: {
-    fontSize: 9,
-    color: COLORS.accentOrange,
-    border: `1px solid ${COLORS.accentOrange}44`,
-    borderRadius: 999,
-    padding: "1px 6px",
-  },
-  actionDoc: {
-    fontSize: 9,
-    color: COLORS.textMuted,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-    maxWidth: 100,
-  },
-  actionQuote: { fontSize: 9, color: COLORS.textFaint, lineHeight: 1.4, marginTop: 4 },
-};
