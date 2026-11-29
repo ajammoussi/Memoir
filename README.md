@@ -94,6 +94,6 @@ No proprietary LLM APIs are used; `scripts/check_compliance.py` enforces this an
 
 ```
 backend/   FastAPI + worker, Postgres schema (Alembic), ingestion, KG, retrieval
-ui/        React + force-graph constellation UI
+ui/        React + TypeScript + Vite workspace UI
 docs/      architecture
 ```

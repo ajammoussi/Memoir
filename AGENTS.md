@@ -8,8 +8,8 @@ Ollama model. The React UI renders the backend graph and consumes a streaming an
 
 - **Purpose:** watch local/cloud sources, make every document searchable, connect documents through
   a stored knowledge graph, and answer only from retrieved evidence.
-- **Stack:** FastAPI + async SQLAlchemy/Postgres, Qdrant, FastEmbed, local Ollama, React 19 + Vite 7
-  + `react-force-graph-2d`.
+- **Stack:** FastAPI + async SQLAlchemy/Postgres, Qdrant, FastEmbed, local Ollama, React 19 +
+  TypeScript + Vite 7 + `react-force-graph-2d`.
 - **Process model:** API (`app.main:app`) and durable worker (`python -m app.workers.main`) run as
   two processes. Docker Compose provides Postgres and Qdrant only; Ollama runs on the host.
 - **No proprietary LLM APIs.** Chat and vision models must be local and under 4B parameters.
@@ -74,7 +74,7 @@ SSE uses `data: {json}\n\n` frames with `stage` (`searching`, `writing`), `token
 | `backend/alembic/versions/` | schema migrations; current head `d4f1c8a92b70` |
 | `backend/tests/` | hermetic unit tests, real-service integration tests, eval corpus/questions |
 | `backend/scripts/` | eval, seeding, reindex, debug ingest, compliance, fixture generation |
-| `ui/src/` | `App.jsx`, graph canvas, components, API client, graph adapter, hooks, tokens/styles |
+| `ui/src/` | `App.tsx`, graph canvas, components, typed API client, graph adapter, hooks, tokens/styles |
 | `docs/` | architecture, answer contract and failure modes |
 
 ## Development Commands
@@ -97,7 +97,7 @@ npm ci
 npm run dev -- --port 5173 --host 127.0.0.1
 ```
 
-Use port 5173 explicitly. `vite.config.js` sets no strict port; if 5173 is occupied Vite may choose
+Use port 5173 explicitly. `vite.config.ts` sets no strict port; if 5173 is occupied Vite may choose
 5174 and API CORS (default `http://localhost:5173`) will reject the page.
 
 ```bash
@@ -114,6 +114,7 @@ cd backend
 
 # UI
 cd ui
+npm run typecheck
 npm run lint
 npm run build
 ```
@@ -155,17 +156,18 @@ enrichment. Use `POST /api/ingest` or the worker when graph/theme state matters.
 
 ### Frontend
 
-- JSX, no TypeScript. camelCase variables/functions, PascalCase components, kebab-case CSS classes.
-- Shared workspace state lives in `ui/src/App.jsx`; child components are controlled. Keep derived
+- TypeScript everywhere (`*.ts` / `*.tsx`), strict mode. camelCase variables/functions, PascalCase
+  components, kebab-case CSS classes. Shared API shapes live in `ui/src/types.ts`; avoid `any`.
+- Shared workspace state lives in `ui/src/App.tsx`; child components are controlled. Keep derived
   graph/document data in `useMemo` with stable identities.
-- All HTTP goes through `ui/src/data/api.js`; surface failures with `err?.detail || err?.message`.
+- All HTTP goes through `ui/src/data/api.ts`; surface failures with the typed `errorMessage` helper.
 - Backend graph fields are translated only in `graphAdapter.buildGraphData` (`doc_id -> docId`,
   `collection_label -> collectionLabel`, edge `weight -> value`). Never create edges client-side.
 - Use tokens/classes in `ui/src/styles/tokens.css` and `app.css`; icons come from
-  `components/icons.jsx`, file glyphs from `FileIcon`. No emoji in UI controls.
+  `components/icons.tsx`, file glyphs from `FileIcon`. No emoji in UI controls.
 - `useDocumentDetail` owns the module-level detail cache and skeleton/refreshing states. Preserve
   its “no false zero” behavior and pass the workspace revision, not a job-heartbeat revision.
-- `ChatPanel` uses the SSE parser in `data/api.js`; aborting a stream keeps a partial message
+- `ChatPanel` uses the SSE parser in `data/api.ts`; aborting a stream keeps a partial message
   client-side only and never persists it server-side.
 - `visibleGraph` intentionally hides links below weight `0.3` and low-degree entities in knowledge
   view. Change those thresholds only with a UX reason.
@@ -185,13 +187,14 @@ enrichment. Use `POST /api/ingest` or the worker when graph/theme state matters.
 | `backend/app/api/routes/graph.py` | `/api/graph?include_entities=true` |
 | `backend/tests/conftest.py` | workspace/client fixtures, source purge, engine/index teardown |
 | `backend/tests/fakes.py` | `FakeLLM` schema routing and `FakeCloudProvider` |
-| `ui/src/App.jsx` | workspace state, polling, selection, graph scope |
-| `ui/src/ConstellationGraph.jsx` | canvas rendering, labels, camera, stable graph identity |
-| `ui/src/data/api.js` | HTTP/SSE client and `ApiError` |
-| `ui/src/data/useDocumentDetail.js` | detail cache, loading/refreshing/error states |
-| `ui/src/components/Inspector.jsx` | document/entity inspector and enrichment UI |
-| `ui/src/components/ChatPanel.jsx` | streamed chat, Stop, citations, clear |
-| `ui/vite.config.js`, `ui/eslint.config.js` | build and lint configuration |
+| `ui/src/types.ts` | shared API response and UI domain types |
+| `ui/src/App.tsx` | workspace state, polling, selection, graph scope |
+| `ui/src/ConstellationGraph.tsx` | canvas rendering, labels, camera, stable graph identity |
+| `ui/src/data/api.ts` | typed HTTP/SSE client and `ApiError` |
+| `ui/src/data/useDocumentDetail.ts` | detail cache, loading/refreshing/error states |
+| `ui/src/components/Inspector.tsx` | document/entity inspector and enrichment UI |
+| `ui/src/components/ChatPanel.tsx` | streamed chat, Stop, citations, clear |
+| `ui/tsconfig.json`, `ui/vite.config.ts`, `ui/eslint.config.js` | TypeScript, build and lint configuration |
 | `.github/workflows/ci.yml` | service-backed tests and UI build |
 
 ## Runtime/Tooling Preferences
@@ -223,7 +226,7 @@ enrichment. Use `POST /api/ingest` or the worker when graph/theme state matters.
   Ollama; `--retrieval-only` skips chat. It fails on forbidden phrases, >5% metric regression,
   `citation_validity < 1.0`, or `action_precision < 1.0`. Baselines live in
   `backend/tests/eval/BASELINE.json` / `BASELINE.md`.
-- **UI:** no automated test runner. `npm run lint` + `npm run build`, then verify live:
+- **UI:** no automated test runner. `npm run typecheck` + `npm run lint` + `npm run build`, then verify live:
   graph counts match `GET /api/graph`, selection/search/chat do not scatter the graph, delayed
   detail requests show skeletons and never `(0)` counters, SSE tokens appear before completion,
   Stop keeps partial text, citations open the quoted chunk.

@@ -1,6 +1,6 @@
 # Memoir UI
 
-React + Vite workspace atlas. The graph, documents, themes, actions, citations and related
+React + TypeScript + Vite workspace atlas. The graph, documents, themes, actions, citations and related
 documents all come from the backend; the client never fabricates edges.
 
 ## Run
@@ -38,12 +38,13 @@ ingest   -> Add source dialog -> POST /api/sources -> poll GET /api/jobs/{id} un
 
 | File | Purpose |
 | --- | --- |
-| `src/data/api.js` | typed API client, `ApiError` with status + detail |
-| `src/data/graphAdapter.js` | backend graph → force-graph, neighbor map, sidebar file tree (no edges) |
-| `src/data/theme.js` | design tokens and display helpers |
-| `src/data/useDocumentDetail.js` | cached document detail with skeleton/refresh states |
-| `src/App.jsx` | workspace state, polling, selection, graph scope |
-| `src/ConstellationGraph.jsx` | stable canvas renderer (labels, entities, camera) |
+| `src/types.ts` | shared API and UI types |
+| `src/data/api.ts` | typed API client, `ApiError` with status + detail |
+| `src/data/graphAdapter.ts` | backend graph → force-graph, neighbor map, sidebar file tree (no edges) |
+| `src/data/theme.ts` | design tokens and display helpers |
+| `src/data/useDocumentDetail.ts` | cached document detail with skeleton/refresh states |
+| `src/App.tsx` | workspace state, polling, selection, graph scope |
+| `src/ConstellationGraph.tsx` | stable canvas renderer (labels, entities, camera) |
 | `src/components/*` | chat, inspector, library, search, ingest dialog, status |
 
 ## Notes
