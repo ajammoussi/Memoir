@@ -63,7 +63,7 @@
   query: "Which themes does the workspace contain?"
   expected_docs: []
   expected_related: []
-  key_facts: ["pricing"]
+  key_facts: ["revenue", "security"]
   expected_collection: "pricing"
   expected_actions: []
   forbidden_actions: []
