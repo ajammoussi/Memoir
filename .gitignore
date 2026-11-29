@@ -27,6 +27,10 @@ build/
 Thumbs.db
 desktop.ini
 
+# Local agent state (skills, editor state — not tracked)
+.agents/
+.claude/
+
 # Tool caches
 .pytest_cache/
 .ruff_cache/
