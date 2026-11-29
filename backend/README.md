@@ -36,7 +36,8 @@ GET  /api/health
 GET  /api/workspace/status
 GET  /api/documents            GET /api/documents/{id}?chunk_id=
 POST /api/search               POST /api/chat
-GET  /api/chat/sessions/{id}   DELETE /api/chat/sessions/{id}
+POST /api/chat/stream          GET  /api/chat/sessions/{id}
+DELETE /api/chat/sessions/{id}
 GET  /api/graph                GET /api/graph/entities
 GET  /api/collections          GET /api/collections/{id}
 GET  /api/actions

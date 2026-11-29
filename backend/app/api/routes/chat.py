@@ -1,16 +1,42 @@
-"""Chat endpoint, session history and session reset."""
+"""Chat endpoint, SSE streaming, session history and reset."""
 
 from __future__ import annotations
 
+import asyncio
+import json
+import logging
+from collections.abc import AsyncIterator
+
 from fastapi import APIRouter, Query
+from fastapi.responses import StreamingResponse
 
 from app.api import mappers
 from app.api.deps import IndexDep, LLMDep, ReposDep, RuntimeDep, SettingsDep
 from app.api.schemas import ChatHistory, ChatRequest, ChatResponse, MessageView
-from app.domain.errors import IndexUnavailable, LLMUnavailable
-from app.retrieval.answer import answer_question
+from app.domain.errors import AppError, IndexUnavailable, LLMUnavailable
+from app.retrieval.answer import AnswerResult, answer_question
+from app.retrieval.streaming import StreamHooks
 
+log = logging.getLogger("memoir.chat")
 router = APIRouter(tags=["chat"])
+
+
+def _chat_response(result: AnswerResult) -> ChatResponse:
+    return ChatResponse(
+        message_id=result.message_id,
+        session_id=result.session_id,
+        answer=result.answer,
+        citations=[mappers.citation_view(citation) for citation in result.citations],
+        sources=[
+            mappers.source_ref(doc, score=score, cited=cited)
+            for doc, score, cited in result.sources()
+        ],
+        related_documents=[mappers.related_document(brief) for brief in result.related],
+        graph=mappers.graph_view(result.graph),
+        confidence=mappers.confidence_view(result.confidence),
+        warnings=result.warnings,
+        missing=result.missing,
+    )
 
 
 @router.post("/chat", response_model=ChatResponse)
@@ -35,24 +61,92 @@ async def chat(
         )
     except LLMUnavailable as exc:
         raise LLMUnavailable(
-            "LLM unavailable; retrieval-only results are available at /api/search", detail={"reason": str(exc)}
+            "LLM unavailable; retrieval-only results are available at /api/search",
+            detail={"reason": str(exc)},
         ) from exc
     except IndexUnavailable:
         raise
     except Exception as exc:
         raise IndexUnavailable(f"retrieval unavailable: {exc}") from exc
 
-    return ChatResponse(
-        message_id=result.message_id,
-        session_id=result.session_id,
-        answer=result.answer,
-        citations=[mappers.citation_view(citation) for citation in result.citations],
-        sources=[mappers.source_ref(doc, score=score, cited=cited) for doc, score, cited in result.sources()],
-        related_documents=[mappers.related_document(brief) for brief in result.related],
-        graph=mappers.graph_view(result.graph),
-        confidence=mappers.confidence_view(result.confidence),
-        warnings=result.warnings,
-        missing=result.missing,
+    return _chat_response(result)
+
+
+@router.post("/chat/stream")
+async def chat_stream(
+    request: ChatRequest,
+    repos: ReposDep,
+    index: IndexDep,
+    runtime: RuntimeDep,
+    llm: LLMDep,
+    settings: SettingsDep,
+) -> StreamingResponse:
+    queue: asyncio.Queue[dict | None] = asyncio.Queue()
+
+    async def push(event: dict) -> None:
+        queue.put_nowait(event)
+
+    hooks = StreamHooks(
+        on_stage=lambda stage: push({"type": "stage", "stage": stage}),
+        on_token=lambda text: push({"type": "token", "text": text}),
+        on_reset=lambda: push({"type": "reset"}),
+    )
+
+    async def run() -> None:
+        try:
+            result = await answer_question(
+                request.query,
+                repos=repos,
+                index=index,
+                runtime=runtime,
+                llm=llm,
+                settings=settings,
+                session_id=request.session_id,
+                top_k=request.top_k,
+                stream=hooks,
+            )
+            queue.put_nowait(
+                {"type": "done", "message": _chat_response(result).model_dump(mode="json")}
+            )
+        except LLMUnavailable:
+            queue.put_nowait(
+                {
+                    "type": "error",
+                    "code": "llm_unavailable",
+                    "message": "The local model is unavailable right now.",
+                }
+            )
+        except AppError as exc:
+            queue.put_nowait({"type": "error", "code": exc.code, "message": exc.message})
+        except Exception:
+            log.exception("streamed chat failed")
+            queue.put_nowait(
+                {
+                    "type": "error",
+                    "code": "internal",
+                    "message": "The answer could not be generated.",
+                }
+            )
+        finally:
+            queue.put_nowait(None)
+
+    task = asyncio.create_task(run())
+
+    async def events() -> AsyncIterator[str]:
+        try:
+            while True:
+                event = await queue.get()
+                if event is None:
+                    break
+                yield f"data: {json.dumps(event, ensure_ascii=False)}\n\n"
+        finally:
+            if not task.done():
+                task.cancel()
+
+    return StreamingResponse(
+        events(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
 
 

@@ -10,6 +10,7 @@ from langgraph.graph import END, START, StateGraph
 
 from app.db.repositories import Repos
 from app.domain.enums import Intent
+from app.domain.errors import LLMUnavailable
 from app.domain.models import (
     ActionRecord,
     ChunkHit,
@@ -39,6 +40,7 @@ from app.retrieval.expand import Expansion, expand
 from app.retrieval.hybrid import group_by_doc, retrieve
 from app.retrieval.prompts import build_user_prompt, system_prompt
 from app.retrieval.rerank import rerank
+from app.retrieval.streaming import StreamHooks
 from app.settings import Settings
 
 log = logging.getLogger("memoir.query")
@@ -80,6 +82,7 @@ class QueryContext:
     runtime: ModelRuntime
     llm: OllamaClient
     settings: Settings
+    stream: StreamHooks | None = None
 
 
 INTENT_KEYWORDS: tuple[tuple[Intent, tuple[str, ...]], ...] = (
@@ -218,6 +221,8 @@ def compile_query_graph(ctx: QueryContext):
 
     async def synthesize(state: QueryState) -> dict[str, Any]:
         attempt = state.get("attempt", 0) + 1
+        if attempt > 1 and ctx.stream and ctx.stream.on_reset:
+            await ctx.stream.on_reset()
         pack = state["pack"]
         messages = [{"role": "system", "content": system_prompt(
             strict_citations=state.get("strict_citations", False),
@@ -418,15 +423,28 @@ async def analyze_query(query: str, ctx: QueryContext) -> QueryAnalysis:
 async def synthesize_answer(
     ctx: QueryContext, messages: list[dict], query: str
 ) -> str:
-    """Plain prose synthesis.
+    """Plain prose synthesis, streamed when the caller provides hooks.
 
     Constrained JSON decoding on a 3B model intermittently fails inside Ollama
     (500 after the grammar sampler gives up) and lets the model park content in
     sibling fields. Prose plus citation parsing is both stabler and cheaper.
     """
-    return await ctx.llm.chat(
+    if ctx.stream is None or ctx.stream.on_token is None:
+        return await ctx.llm.chat(
+            messages, temperature=0.2, timeout=ctx.settings.ollama_timeout_s
+        )
+    if ctx.stream.on_stage is not None:
+        await ctx.stream.on_stage("writing")
+    chunks: list[str] = []
+    async for token in ctx.llm.chat_stream(
         messages, temperature=0.2, timeout=ctx.settings.ollama_timeout_s
-    )
+    ):
+        chunks.append(token)
+        await ctx.stream.on_token(token)
+    text = "".join(chunks)
+    if not text.strip():
+        raise LLMUnavailable("Ollama returned an empty message")
+    return text
 
 
 def append_liaison(answer: str, pack: ContextPack) -> tuple[str, list[str]]:
@@ -505,8 +523,11 @@ async def run_query(
     llm: OllamaClient,
     settings: Settings,
     top_k: int = 10,
+    stream: StreamHooks | None = None,
 ) -> QueryState:
-    ctx = QueryContext(repos=repos, index=index, runtime=runtime, llm=llm, settings=settings)
+    ctx = QueryContext(
+        repos=repos, index=index, runtime=runtime, llm=llm, settings=settings, stream=stream
+    )
     graph = compile_query_graph(ctx)
     state = await graph.ainvoke(
         {

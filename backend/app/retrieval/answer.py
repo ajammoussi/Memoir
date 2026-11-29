@@ -28,6 +28,7 @@ from app.retrieval.graph_view import build_graph_view
 from app.retrieval.hybrid import group_by_doc, retrieve
 from app.retrieval.query_graph import analyze_query, run_query
 from app.retrieval.rerank import rerank
+from app.retrieval.streaming import StreamHooks
 from app.settings import Settings
 
 log = logging.getLogger("memoir.answer")
@@ -108,6 +109,7 @@ async def answer_question(
     settings: Settings,
     session_id: str = "default",
     top_k: int = 10,
+    stream: StreamHooks | None = None,
 ) -> AnswerResult:
     document_count = await repos.documents.count()
     history = await _history(repos, session_id, settings)
@@ -138,6 +140,9 @@ async def answer_question(
             missing=[],
         )
 
+    if stream is not None and stream.on_stage is not None:
+        await stream.on_stage("searching")
+
     state = await run_query(
         query,
         session_id=session_id,
@@ -148,6 +153,7 @@ async def answer_question(
         llm=llm,
         settings=settings,
         top_k=top_k,
+        stream=stream,
     )
     pack: ContextPack | None = state.get("pack")
     hits: list[ChunkHit] = state.get("hits", [])

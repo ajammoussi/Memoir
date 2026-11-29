@@ -6,6 +6,7 @@ import base64
 import json
 import logging
 import re
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -89,6 +90,49 @@ class OllamaClient:
         if not content.strip():
             raise LLMUnavailable("Ollama returned an empty message")
         return content
+
+    async def chat_stream(
+        self,
+        messages: list[dict],
+        *,
+        temperature: float = 0.2,
+        timeout: float | None = None,
+        model: str | None = None,
+    ) -> AsyncIterator[str]:
+        payload = self._payload(
+            model or self.settings.ollama_chat_model,
+            messages,
+            schema=None,
+            temperature=temperature,
+            num_ctx=None,
+            stream=True,
+        )
+        try:
+            async with httpx.AsyncClient(timeout=timeout or self.settings.ollama_timeout_s) as client:
+                async with client.stream(
+                    "POST", f"{self.settings.ollama_base_url}/api/chat", json=payload
+                ) as response:
+                    if response.status_code != 200:
+                        body = (await response.aread()).decode("utf-8", errors="replace")
+                        raise LLMUnavailable(
+                            f"Ollama returned {response.status_code}: {body[:300]}"
+                        )
+                    async for line in response.aiter_lines():
+                        if not line.strip():
+                            continue
+                        try:
+                            chunk = json.loads(line)
+                        except json.JSONDecodeError:
+                            continue
+                        if chunk.get("error"):
+                            raise LLMUnavailable(f"Ollama error: {chunk['error']}")
+                        content = (chunk.get("message") or {}).get("content", "")
+                        if content:
+                            yield content
+                        if chunk.get("done"):
+                            break
+        except httpx.TransportError as exc:
+            raise LLMUnavailable(f"Ollama unavailable: {exc}") from exc
 
     async def chat_json(
         self,

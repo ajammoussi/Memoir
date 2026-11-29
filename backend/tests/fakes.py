@@ -88,6 +88,15 @@ class FakeLLM:
         self.calls.append({"kind": "text", "messages": messages})
         return self.answer
 
+    async def chat_stream(self, messages: list[dict], **kwargs):
+        if self.unavailable:
+            from app.domain.errors import LLMUnavailable
+
+            raise LLMUnavailable("fake llm unavailable")
+        self.calls.append({"kind": "stream", "messages": messages})
+        for index in range(0, len(self.answer), 12):
+            yield self.answer[index : index + 12]
+
     async def generate(self, prompt: str, **kwargs) -> str:
         return self.summary
 

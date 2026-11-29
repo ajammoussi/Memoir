@@ -47,7 +47,7 @@ uvicorn app.main:app --port 8000
 cd ../ui && npm install && npm run dev
 ```
 
-Add a source from the UI (Ingest panel) or:
+Add a source from the UI (**Add source**) or:
 
 ```bash
 curl -X POST localhost:8000/api/sources \
@@ -61,6 +61,8 @@ Ask a question:
 curl -s localhost:8000/api/chat -H 'Content-Type: application/json' \
   -d '{"query":"How does the pricing experiment relate to churn?","session_id":"demo"}'
 ```
+
+The UI uses the streaming variant, `POST /api/chat/stream` (SSE: `stage`, `token`, `reset`, `done`).
 
 ## Tests and evaluation
 

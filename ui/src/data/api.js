@@ -51,10 +51,11 @@ async function apiFetch(endpoint, options = {}) {
   return data;
 }
 
-export function fetchGraph({ limit = 300, focusDocId = null } = {}) {
+export function fetchGraph({ limit = 300, focusDocId = null, includeEntities = false } = {}) {
   const params = new URLSearchParams();
   params.set("limit", String(limit ?? 300));
   if (focusDocId) params.set("focus_doc_id", focusDocId);
+  if (includeEntities) params.set("include_entities", "true");
   return apiFetch(`/graph?${params.toString()}`);
 }
 
@@ -66,11 +67,8 @@ export function fetchDocuments(limit = 500, offset = 0) {
   return apiFetch(`/documents?limit=${limit ?? 500}&offset=${offset ?? 0}`);
 }
 
-export function fetchDocument(docId, chunkId = null) {
-  const params = new URLSearchParams();
-  if (chunkId) params.set("chunk_id", chunkId);
-  const suffix = params.toString() ? `?${params.toString()}` : "";
-  return apiFetch(`/documents/${docId}${suffix}`);
+export function fetchDocument(docId, { signal } = {}) {
+  return apiFetch(`/documents/${docId}`, { signal });
 }
 
 export function searchDocuments(query, topK = 10) {
@@ -80,11 +78,93 @@ export function searchDocuments(query, topK = 10) {
   });
 }
 
-export function sendChatMessage(query, { sessionId = "default", topK = 10 } = {}) {
-  return apiFetch("/chat", {
-    method: "POST",
-    body: { query, session_id: sessionId || "default", top_k: topK ?? 10 },
-  });
+export async function streamChatMessage(
+  query,
+  { sessionId = "default", topK = 10, signal, onStage, onToken, onReset } = {}
+) {
+  let response;
+  try {
+    response = await fetch(`${API_BASE}/chat/stream`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query, session_id: sessionId || "default", top_k: topK ?? 10 }),
+      signal,
+    });
+  } catch (err) {
+    if (err?.name === "AbortError") throw err;
+    throw new ApiError("Cannot reach the Memoir API", 0, String(err?.message || err));
+  }
+
+  if (!response.ok) {
+    let message = `Request failed (${response.status})`;
+    try {
+      const payload = await response.json();
+      if (typeof payload?.detail === "string") message = payload.detail;
+      else if (payload?.detail) message = JSON.stringify(payload.detail);
+    } catch {
+      // keep the status message
+    }
+    throw new ApiError(message, response.status, message);
+  }
+
+  if (!response.body) throw new ApiError("Streaming is not supported by this browser", 0);
+
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  let doneMessage = null;
+
+  const dispatch = (frame) => {
+    const line = frame
+      .split("\n")
+      .map((item) => item.trim())
+      .find((item) => item.startsWith("data:"));
+    if (!line) return false;
+    const raw = line.slice(5).trim();
+    if (!raw) return false;
+    let event;
+    try {
+      event = JSON.parse(raw);
+    } catch {
+      return false;
+    }
+    if (event.type === "stage") onStage?.(event.stage);
+    else if (event.type === "token") onToken?.(event.text || "");
+    else if (event.type === "reset") onReset?.();
+    else if (event.type === "done") {
+      doneMessage = event.message;
+      return true;
+    } else if (event.type === "error") {
+      throw new ApiError(event.message || "The answer could not be generated.", 0, event.code || "");
+    }
+    return false;
+  };
+
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      let boundary = buffer.indexOf("\n\n");
+      while (boundary >= 0) {
+        const frame = buffer.slice(0, boundary);
+        buffer = buffer.slice(boundary + 2);
+        if (dispatch(frame)) return doneMessage;
+        boundary = buffer.indexOf("\n\n");
+      }
+    }
+    buffer += decoder.decode();
+    if (buffer.trim()) dispatch(buffer);
+  } finally {
+    try {
+      reader.releaseLock();
+    } catch {
+      // stream already closed
+    }
+  }
+
+  if (!doneMessage) throw new ApiError("The answer stream ended unexpectedly.", 0);
+  return doneMessage;
 }
 
 export function fetchChatHistory(sessionId = "default", lastN = 20) {
