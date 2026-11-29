@@ -6,6 +6,8 @@ citations, related documents and an explicit “why related” explanation.
 
 The constellation UI renders the backend graph; it never invents edges.
 
+![Memoir workspace atlas](assets/screenshot.png)
+
 ## What it does
 
 - **Automatic multimodal ingestion** — text, markdown, code, PDF (with OCR fallback), DOCX, PPTX,
