@@ -176,3 +176,21 @@ async def test_metadata_and_summary_are_stored(workspace):
     assert row.topics
     assert row.summary
     assert len(row.content_hash) == 64
+
+
+async def test_document_file_serves_local_original(client, workspace):
+    root, sources, settings = workspace
+    from tests.conftest import create_local_source
+
+    source = await create_local_source(root)
+    sources.append(source.id)
+    path = root / "revenue.md"
+    path.write_text(CONTENT, encoding="utf-8")
+    doc_id, _ = await _ingest(path, source.id, settings)
+
+    response = await client.get(f"/api/documents/{doc_id}/file")
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/markdown")
+    assert response.headers["content-disposition"].startswith("inline;")
+    assert CONTENT in response.text.replace("\r\n", "\n")

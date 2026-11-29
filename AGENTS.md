@@ -167,8 +167,11 @@ enrichment. Use `POST /api/ingest` or the worker when graph/theme state matters.
   `components/icons.tsx`, file glyphs from `FileIcon`. No emoji in UI controls.
 - `useDocumentDetail` owns the module-level detail cache and skeleton/refreshing states. Preserve
   its “no false zero” behavior and pass the workspace revision, not a job-heartbeat revision.
-- `ChatPanel` uses the SSE parser in `data/api.ts`; aborting a stream keeps a partial message
-  client-side only and never persists it server-side.
+- `ChatPanel` is hidden by default and opened from the top-bar Chat button; the inspector owns the
+  full right rail when chat is closed. The panel uses the SSE parser in `data/api.ts`; aborting a
+  stream keeps a partial message client-side only and never persists it server-side.
+- The inspector **Open** action points at `GET /api/documents/{id}/file`, which serves only local
+  documents inside allowed roots with inline content disposition.
 - `visibleGraph` intentionally hides links below weight `0.3` and low-degree entities in knowledge
   view. Change those thresholds only with a UX reason.
 

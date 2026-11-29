@@ -59,6 +59,7 @@ export default function App() {
   const [locateSignal, setLocateSignal] = useState(0);
   const [librarySignal, setLibrarySignal] = useState(0);
   const [ingestOpen, setIngestOpen] = useState(false);
+  const [chatOpen, setChatOpen] = useState(false);
   const [toast, setToast] = useState<ToastState | null>(null);
 
   const [loading, setLoading] = useState(true);
@@ -333,6 +334,8 @@ export default function App() {
         onSelectNode={handleSelectNode}
         graphNodes={graph.nodes}
         onAddSource={() => setIngestOpen(true)}
+        onToggleChat={() => setChatOpen((value) => !value)}
+        chatOpen={chatOpen}
         health={health}
       />
 
@@ -421,12 +424,15 @@ export default function App() {
           )}
         </main>
 
-        <aside className="right-rail">
-          <ChatPanel
-            sessionId="default"
-            onSelectDocument={openDocumentById}
-            onHighlightGraph={handleHighlightGraph}
-          />
+        <aside className={`right-rail ${chatOpen ? "chat-open" : ""}`}>
+          {chatOpen && (
+            <ChatPanel
+              sessionId="default"
+              onSelectDocument={openDocumentById}
+              onHighlightGraph={handleHighlightGraph}
+              onClose={() => setChatOpen(false)}
+            />
+          )}
           <Inspector
             selectedNode={selectedNode}
             neighborMap={neighborMap}

@@ -46,7 +46,8 @@ worker and UI are started separately.
 
 - TypeScript + React 19 + Vite 7 single-page application.
 - Three-column desktop workspace: document/theme/action library, knowledge-graph canvas, and a
-  right rail containing streamed chat above the document/entity inspector.
+  full-height document/entity inspector. A top-bar Chat button opens a collapsible streamed-chat
+  panel above the inspector when requested.
 - Fetches documents, collections, actions, workspace status, health and graph snapshots from the
   API.
 - Polls `/api/workspace/status` every 3 seconds and `/api/health` every 15 seconds.
@@ -290,7 +291,8 @@ the UI does not rebuild and reheat the graph every poll.
 Key endpoint groups:
 
 - Health/status: `GET /api/health`, `GET /api/workspace/status`.
-- Documents: `GET /api/documents`, `GET /api/documents/{id}`.
+- Documents: `GET /api/documents`, `GET /api/documents/{id}`, `GET /api/documents/{id}/file`
+  (inline original-file view for local documents).
 - Search: `POST /api/search`.
 - Chat: `POST /api/chat`, `POST /api/chat/stream`, `GET/DELETE /api/chat/sessions/{id}`.
 - Graph: `GET /api/graph`, `GET /api/graph/entities`.

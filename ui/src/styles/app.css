@@ -99,6 +99,12 @@
   background: var(--brass-wash);
 }
 
+.ghost-btn.active {
+  border-color: var(--brass-2);
+  background: var(--brass-wash);
+  color: var(--text);
+}
+
 .health-pill {
   display: inline-flex;
   align-items: center;
@@ -798,11 +804,15 @@
 /* ── Right rail ──────────────────────────────────────────── */
 .right-rail {
   display: grid;
-  grid-template-rows: minmax(340px, 1.2fr) minmax(240px, 0.8fr);
+  grid-template-rows: minmax(0, 1fr);
   min-height: 0;
   background: var(--ink-1);
   border-left: 1px solid var(--line);
   overflow: hidden;
+}
+
+.right-rail.chat-open {
+  grid-template-rows: minmax(300px, 1.1fr) minmax(240px, 0.9fr);
 }
 
 .panel-head {
@@ -835,6 +845,30 @@
   gap: 2px;
 }
 
+
+.open-file-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+  height: 26px;
+  padding: 0 7px;
+  border: 1px solid var(--line);
+  border-radius: var(--r-sm);
+  color: var(--brass);
+  font-family: var(--font-mono);
+  font-size: 9px;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-decoration: none;
+}
+
+.open-file-btn:hover {
+  border-color: var(--brass-2);
+  background: var(--brass-wash);
+  color: var(--text);
+}
+
 .panel-icon-btn {
   display: inline-flex;
   align-items: center;
@@ -860,6 +894,21 @@
   min-height: 0;
   overflow: hidden;
   border-bottom: 1px solid var(--line);
+}
+
+.right-rail.chat-open .chat {
+  animation: chatReveal 180ms var(--ease);
+}
+
+@keyframes chatReveal {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
 }
 
 .chat-messages {

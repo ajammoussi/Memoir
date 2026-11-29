@@ -49,6 +49,9 @@ ingest   -> Add source dialog -> POST /api/sources -> poll GET /api/jobs/{id} un
 
 ## Notes
 
+- Chat is hidden by default; open it from the top-bar **Chat** button. The inspector fills the right rail
+  until chat is opened.
+- `Open` in the inspector header serves the original local file from the API in a new tab.
 - `Ctrl/Cmd+K` focuses search, `Enter` sends, `Shift+Enter` inserts a newline, `Escape` closes the dialog or search.
 - Motion respects `prefers-reduced-motion`.
 - Node size comes from backend `degree`/`score`; collection colors come from `collection_label`.

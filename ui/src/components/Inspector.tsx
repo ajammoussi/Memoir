@@ -10,13 +10,14 @@ import type {
 } from "../types";
 import { getCollectionColor, getExtColor, relativeTime } from "../data/theme";
 import { useDocumentDetail } from "../data/useDocumentDetail";
+import { documentFileUrl } from "../data/api";
 import FileIcon from "./FileIcon";
 import { IconArrowUpRight, IconClose, IconFit } from "./icons";
 
 function cleanSummary(text?: string | null): string {
   return (text || "")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
-    .replace(/^\s*#{1,6}\s*/gm, "")
+    .replace(/[ \t]*#{1,6}[ \t]+/g, " ")
     .replace(/[*_]{2,}/g, "")
     .replace(/[ \t]{2,}/g, " ")
     .replace(/\n{3,}/g, "\n\n")
@@ -271,6 +272,18 @@ export default function Inspector({
           <span className="inspector-title">{title}</span>
           {isEntity && <span className="badge">{selectedNode.entityType || "entity"}</span>}
           {!isEntity && documentInfo?.status && <span className="badge">{documentInfo.status}</span>}
+          {!isEntity && selectedDocId && path.startsWith("file://") && (
+            <a
+              className="open-file-btn"
+              href={documentFileUrl(selectedDocId)}
+              target="_blank"
+              rel="noreferrer"
+              title="Open original file"
+            >
+              <IconArrowUpRight size={10} />
+              Open
+            </a>
+          )}
           <button
             type="button"
             className="panel-icon-btn"

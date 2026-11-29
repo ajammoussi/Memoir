@@ -156,6 +156,13 @@ export const IconSend = (props: IconProps) => (
   </Icon>
 );
 
+export const IconChat = (props: IconProps) => (
+  <Icon {...props}>
+    <path d="M4 6a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H9l-5 4V6Z" />
+    <path d="M8 9h8M8 12.5h5" />
+  </Icon>
+);
+
 export const IconStop = (props: IconProps) => (
   <Icon {...props}>
     <rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor" stroke="none" />

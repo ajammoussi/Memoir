@@ -11,7 +11,7 @@ import type {
   RelatedDocument,
 } from "../types";
 import { clearChat, errorMessage, fetchChatHistory, streamChatMessage } from "../data/api";
-import { IconFile, IconSend, IconStop, IconTrash } from "./icons";
+import { IconClose, IconFile, IconSend, IconStop, IconTrash } from "./icons";
 
 const CITATION_RE = /(\[S\d+\]|\*\*[^*]+\*\*|`[^`]+`)/g;
 
@@ -187,12 +187,14 @@ interface ChatPanelProps {
   sessionId?: string;
   onSelectDocument?: (docId: string, chunkId: string | null) => void;
   onHighlightGraph?: (payload: GraphHighlightPayload) => void;
+  onClose?: () => void;
 }
 
 export default function ChatPanel({
   sessionId = "default",
   onSelectDocument,
   onHighlightGraph,
+  onClose,
 }: ChatPanelProps) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -411,6 +413,17 @@ export default function ChatPanel({
               <IconTrash size={13} />
             )}
           </button>
+          {onClose && (
+            <button
+              type="button"
+              className="panel-icon-btn"
+              title="Close chat"
+              aria-label="Close chat"
+              onClick={onClose}
+            >
+              <IconClose size={14} />
+            </button>
+          )}
         </div>
       </div>
 

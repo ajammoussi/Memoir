@@ -1,6 +1,6 @@
 import type { HealthStatus, WorkspaceNode } from "../types";
 import SearchBar from "./SearchBar";
-import { MemoirMark, IconPlus } from "./icons";
+import { IconChat, IconPlus, MemoirMark } from "./icons";
 import { relativeTime } from "../data/theme";
 
 interface HealthPillProps {
@@ -34,6 +34,8 @@ interface TopBarProps {
   onSelectNode: (node: WorkspaceNode, chunkId?: string | null) => void;
   graphNodes?: WorkspaceNode[];
   onAddSource: () => void;
+  onToggleChat: () => void;
+  chatOpen: boolean;
   health?: HealthStatus | null;
 }
 
@@ -42,6 +44,8 @@ export default function TopBar({
   onSelectNode,
   graphNodes = [],
   onAddSource,
+  onToggleChat,
+  chatOpen,
   health = null,
 }: TopBarProps) {
   return (
@@ -60,6 +64,16 @@ export default function TopBar({
       <button type="button" className="ghost-btn" onClick={onAddSource}>
         <IconPlus size={13} />
         Add source
+      </button>
+      <button
+        type="button"
+        className={`ghost-btn chat-btn ${chatOpen ? "active" : ""}`}
+        onClick={onToggleChat}
+        aria-pressed={chatOpen}
+        title={chatOpen ? "Hide chat" : "Open chat"}
+      >
+        <IconChat size={14} />
+        Chat
       </button>
       <HealthPill health={health} />
     </header>

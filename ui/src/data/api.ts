@@ -142,6 +142,10 @@ export function fetchDocument(docId: string, options: { signal?: AbortSignal } =
   return apiFetch<DocumentDetail>(`/documents/${docId}`, { signal: options.signal });
 }
 
+export function documentFileUrl(docId: string): string {
+  return `${API_BASE}/documents/${docId}/file`;
+}
+
 export function searchDocuments(query: string, topK = 10): Promise<SearchResponse> {
   return apiFetch<SearchResponse>("/search", {
     method: "POST",

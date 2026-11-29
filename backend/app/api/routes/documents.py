@@ -6,14 +6,16 @@ import uuid
 from dataclasses import replace
 
 from fastapi import APIRouter, Query
+from fastapi.responses import FileResponse
 
 from app.api import mappers
 from app.api.deps import IndexDep, LLMDep, ReposDep, RuntimeDep, SettingsDep
 from app.api.schemas import ChunkView, DocumentDetail, DocumentSummary
-from app.domain.errors import NotFound
+from app.domain.errors import NotFound, PathNotAllowed
 from app.domain.models import DocHit
 from app.retrieval.expand import expand
 from app.retrieval.query_graph import fallback_analysis
+from app.sources.paths import is_local_uri, path_from_uri, resolve_under_allowed_root
 
 router = APIRouter(tags=["documents"])
 
@@ -113,6 +115,34 @@ async def get_document(
             for chunk in chunks
         ],
         enriching=doc.enriched_version != doc.version,
+    )
+
+
+@router.get("/documents/{doc_id}/file")
+async def get_document_file(
+    doc_id: uuid.UUID,
+    repos: ReposDep,
+    settings: SettingsDep,
+) -> FileResponse:
+    doc = await repos.documents.get(doc_id)
+    if doc is None:
+        raise NotFound(f"document {doc_id} not found")
+    if not is_local_uri(doc.canonical_uri):
+        raise NotFound("File preview is only available for local documents")
+    try:
+        path = resolve_under_allowed_root(
+            path_from_uri(doc.canonical_uri),
+            [*settings.allowed_roots, *settings.watch_roots],
+        )
+    except PathNotAllowed as exc:
+        raise NotFound("File is outside the allowed storage roots") from exc
+    if not path.is_file():
+        raise NotFound("Original file is no longer available")
+    return FileResponse(
+        path,
+        media_type=doc.mime_type,
+        filename=mappers.file_name_of(doc.rel_path),
+        content_disposition_type="inline",
     )
 
 
