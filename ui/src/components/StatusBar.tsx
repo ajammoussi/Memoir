@@ -1,4 +1,13 @@
+import type { HealthStatus, JobCounts, WorkspaceNode } from "../types";
 import { relativeTime } from "../data/theme";
+
+interface StatusBarProps {
+  documentCount?: number;
+  edgeCount?: number;
+  jobCounts?: JobCounts | null;
+  selectedNode?: WorkspaceNode | null;
+  health?: HealthStatus | null;
+}
 
 export default function StatusBar({
   documentCount = 0,
@@ -6,9 +15,9 @@ export default function StatusBar({
   jobCounts = null,
   selectedNode = null,
   health = null,
-}) {
+}: StatusBarProps) {
   const activeJobs = (jobCounts?.queued ?? 0) + (jobCounts?.running ?? 0);
-  const degraded = health && (health.postgres === false || health.qdrant === false || health.ollama === false);
+  const degraded = health ? health.postgres === false || health.qdrant === false || health.ollama === false : false;
   const ollamaDown = health?.ollama === false;
   const level = ollamaDown ? "Degraded: ollama" : degraded ? "Degraded" : "All systems normal";
 
@@ -26,10 +35,10 @@ export default function StatusBar({
             <span>{activeJobs} indexing</span>
           </>
         )}
-        {jobCounts?.failed > 0 && (
+        {(jobCounts?.failed ?? 0) > 0 && (
           <>
             <span className="status-sep">·</span>
-            <span style={{ color: "var(--danger)" }}>{jobCounts.failed} failed</span>
+            <span style={{ color: "var(--danger)" }}>{jobCounts?.failed} failed</span>
           </>
         )}
       </div>

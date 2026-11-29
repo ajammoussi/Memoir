@@ -1,14 +1,23 @@
+import type { HealthStatus, WorkspaceNode } from "../types";
 import SearchBar from "./SearchBar";
 import { MemoirMark, IconPlus } from "./icons";
 import { relativeTime } from "../data/theme";
 
-function HealthPill({ health }) {
-  const up = (value) => value === true;
+interface HealthPillProps {
+  health: HealthStatus | null;
+}
+
+function HealthPill({ health }: HealthPillProps) {
+  const up = (value: boolean | undefined) => value === true;
   const worker = health?.worker_last_seen ? relativeTime(health.worker_last_seen) : "worker —";
   return (
     <span
       className="health-pill"
-      title={health ? `postgres ${up(health.postgres) ? "up" : "down"} · qdrant ${up(health.qdrant) ? "up" : "down"} · ollama ${up(health.ollama) ? "up" : "down"}` : "Backend unreachable"}
+      title={
+        health
+          ? `postgres ${up(health.postgres) ? "up" : "down"} · qdrant ${up(health.qdrant) ? "up" : "down"} · ollama ${up(health.ollama) ? "up" : "down"}`
+          : "Backend unreachable"
+      }
     >
       <span className="health-dots">
         <span className={`health-dot ${up(health?.postgres) ? "ok" : "bad"}`} />
@@ -20,13 +29,21 @@ function HealthPill({ health }) {
   );
 }
 
+interface TopBarProps {
+  onSearch: (query: string) => void;
+  onSelectNode: (node: WorkspaceNode, chunkId?: string | null) => void;
+  graphNodes?: WorkspaceNode[];
+  onAddSource: () => void;
+  health?: HealthStatus | null;
+}
+
 export default function TopBar({
   onSearch,
   onSelectNode,
   graphNodes = [],
   onAddSource,
   health = null,
-}) {
+}: TopBarProps) {
   return (
     <header className="topbar">
       <div className="brand">

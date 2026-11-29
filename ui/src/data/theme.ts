@@ -1,6 +1,8 @@
 /** Design tokens and small display helpers shared by the workspace UI. */
 
-export const COLLECTION_COLORS = [
+import type { FileKind } from "../types";
+
+export const COLLECTION_COLORS: string[] = [
   "#D8A657",
   "#86A8A1",
   "#8C93C9",
@@ -9,7 +11,13 @@ export const COLLECTION_COLORS = [
   "#B58BC0",
 ];
 
-export function hexToRgb(hex) {
+export interface Rgb {
+  r: number;
+  g: number;
+  b: number;
+}
+
+export function hexToRgb(hex: string): Rgb {
   const value = String(hex || "").replace("#", "");
   return {
     r: parseInt(value.slice(0, 2), 16) || 0,
@@ -18,7 +26,7 @@ export function hexToRgb(hex) {
   };
 }
 
-function hashString(value) {
+function hashString(value: unknown): number {
   let hash = 0;
   const text = String(value ?? "");
   for (let i = 0; i < text.length; i += 1) {
@@ -27,12 +35,12 @@ function hashString(value) {
   return Math.abs(hash);
 }
 
-export function getCollectionColor(label) {
+export function getCollectionColor(label?: string | null): string | null {
   if (!label) return null;
-  return COLLECTION_COLORS[hashString(label) % COLLECTION_COLORS.length];
+  return COLLECTION_COLORS[hashString(label) % COLLECTION_COLORS.length] ?? null;
 }
 
-const EXT_COLORS = {
+const EXT_COLORS: Record<FileKind, string> = {
   image: "#C58B7A",
   table: "#9BB07A",
   audio: "#B58BC0",
@@ -41,15 +49,13 @@ const EXT_COLORS = {
   code: "#86A8A1",
   text: "#BDB8AC",
   file: "#8D897E",
-  folder: "#D8A657",
-  entity: "#86A8A1",
 };
 
-export function getExtColor(ext) {
-  return EXT_COLORS[extKind(ext)] || EXT_COLORS.file;
+export function getExtColor(ext?: string | null): string {
+  return EXT_COLORS[extKind(ext)];
 }
 
-const EXT_KINDS = {
+const EXT_KINDS: Record<string, FileKind> = {
   pdf: "pdf",
   png: "image",
   jpg: "image",
@@ -79,18 +85,21 @@ const EXT_KINDS = {
   sql: "code",
 };
 
-export function extKind(ext) {
+export function extKind(ext?: string | null): FileKind {
   if (!ext) return "file";
-  return EXT_KINDS[String(ext).toLowerCase()] || "file";
+  return EXT_KINDS[String(ext).toLowerCase()] ?? "file";
 }
 
-export function relativeTime(iso) {
+export function relativeTime(iso?: string | null): string {
   if (!iso) return "—";
   const time = new Date(iso).getTime();
   if (!Number.isFinite(time)) return "—";
   const seconds = Math.max(0, Math.floor((Date.now() - time) / 1000));
   if (seconds < 45) return "just now";
-  if (seconds < 3600) return `${Math.floor(seconds / 60) ? `${Math.floor(seconds / 60)}m` : `${seconds}s`} ago`;
+  if (seconds < 3600) {
+    const minutes = Math.floor(seconds / 60);
+    return minutes > 0 ? `${minutes}m ago` : `${seconds}s ago`;
+  }
   if (seconds < 86400) return `${Math.floor(seconds / 3600)}h ago`;
   return `${Math.floor(seconds / 86400)}d ago`;
 }

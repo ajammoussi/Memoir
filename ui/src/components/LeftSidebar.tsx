@@ -1,9 +1,19 @@
 import { useMemo, useState } from "react";
+import type { ActionView, CollectionView, TreeEntry, TreeFolder, WorkspaceNode, WorkspaceStatus } from "../types";
 import { getCollectionColor, getExtColor, relativeTime } from "../data/theme";
 import { IconChevron, IconFolder, IconLayers } from "./icons";
 import FileIcon from "./FileIcon";
 
-function TreeRow({ item, depth, selectedId, onSelect, collapsedIds, onToggleExpand }) {
+interface TreeRowProps {
+  item: TreeEntry;
+  depth: number;
+  selectedId?: string | null;
+  onSelect: (node: WorkspaceNode) => void;
+  collapsedIds: Set<string>;
+  onToggleExpand: (id: string) => void;
+}
+
+function TreeRow({ item, depth, selectedId, onSelect, collapsedIds, onToggleExpand }: TreeRowProps) {
   const isFolder = item.type === "folder";
   const isExpanded = !collapsedIds.has(item.id);
   const isSelected = selectedId === item.id;
@@ -22,15 +32,15 @@ function TreeRow({ item, depth, selectedId, onSelect, collapsedIds, onToggleExpa
       className={`tree-row ${isFolder ? "folder" : ""} ${isSelected ? "selected" : ""}`}
       style={{ paddingLeft: 12 + depth * 14 }}
       onClick={activate}
-      onKeyDown={(e) => {
-        if (e.key === "Enter" || e.key === " ") {
-          e.preventDefault();
+      onKeyDown={(event) => {
+        if (event.key === "Enter" || event.key === " ") {
+          event.preventDefault();
           activate();
-        } else if (e.key === "ArrowRight" && isFolder && !isExpanded) {
-          e.preventDefault();
+        } else if (event.key === "ArrowRight" && isFolder && !isExpanded) {
+          event.preventDefault();
           onToggleExpand(item.id);
-        } else if (e.key === "ArrowLeft" && isFolder && isExpanded) {
-          e.preventDefault();
+        } else if (event.key === "ArrowLeft" && isFolder && isExpanded) {
+          event.preventDefault();
           onToggleExpand(item.id);
         }
       }}
@@ -46,30 +56,46 @@ function TreeRow({ item, depth, selectedId, onSelect, collapsedIds, onToggleExpa
         <span className="enrich-dot" title="Mapping connections…" aria-label="Mapping connections" />
       )}
       {isFolder ? (
-        <span className="tree-count">{item.children?.length ?? 0}</span>
+        <span className="tree-count">{item.children.length}</span>
       ) : (
-        item.numChunks > 0 && <span className="tree-count">{item.numChunks}</span>
+        (item.numChunks ?? 0) > 0 && <span className="tree-count">{item.numChunks}</span>
       )}
     </button>
   );
 }
 
-function filterTree(tree, filterText, collectionId) {
+function filterTree(tree: TreeFolder[], filterText: string, collectionId: string | null): TreeFolder[] {
   const needle = filterText.trim().toLowerCase();
   if (!needle && !collectionId) return tree;
   return tree
     .map((folder) => {
-      const children = (folder.children || []).filter((child) => {
+      const children = folder.children.filter((child) => {
         const nameMatch = !needle || child.name.toLowerCase().includes(needle);
-        const topicMatch = needle && Array.isArray(child.topics)
-          ? child.topics.some((topic) => topic.toLowerCase().includes(needle))
-          : false;
+        const topicMatch =
+          needle && Array.isArray(child.topics)
+            ? child.topics.some((topic) => topic.toLowerCase().includes(needle))
+            : false;
         const collectionMatch = !collectionId || child.collectionId === collectionId;
         return (nameMatch || topicMatch) && collectionMatch;
       });
       return { ...folder, children };
     })
     .filter((folder) => folder.children.length > 0);
+}
+
+type LibraryTab = "library" | "themes" | "actions";
+type NodeFilter = "documents" | "entities";
+
+interface LeftSidebarProps {
+  selectedNodeId?: string | null;
+  onSelectNode?: (node: WorkspaceNode, chunkId?: string | null) => void;
+  onSelectAction?: (action: ActionView) => void;
+  fileTree?: TreeFolder[];
+  collections?: CollectionView[];
+  actions?: ActionView[];
+  graphNodes?: WorkspaceNode[];
+  workspaceStatus?: WorkspaceStatus | null;
+  onAddSource?: () => void;
 }
 
 export default function LeftSidebar({
@@ -82,16 +108,16 @@ export default function LeftSidebar({
   graphNodes = [],
   workspaceStatus = null,
   onAddSource,
-}) {
-  const [activeTab, setActiveTab] = useState("library");
-  const [nodeKind, setNodeKind] = useState("documents");
-  const [collapsedIds, setCollapsedIds] = useState(new Set());
+}: LeftSidebarProps) {
+  const [activeTab, setActiveTab] = useState<LibraryTab>("library");
+  const [nodeKind, setNodeKind] = useState<NodeFilter>("documents");
+  const [collapsedIds, setCollapsedIds] = useState<Set<string>>(new Set());
   const [filterText, setFilterText] = useState("");
-  const [activeCollectionId, setActiveCollectionId] = useState(null);
+  const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
 
-  const onToggleExpand = (id) => {
-    setCollapsedIds((prev) => {
-      const next = new Set(prev);
+  const onToggleExpand = (id: string) => {
+    setCollapsedIds((previous) => {
+      const next = new Set(previous);
       if (next.has(id)) next.delete(id);
       else next.add(id);
       return next;
@@ -104,20 +130,24 @@ export default function LeftSidebar({
   );
 
   const entityNodes = useMemo(
-    () => graphNodes.filter((node) => node.kind === "entity").sort((a, b) => (b.degree ?? 0) - (a.degree ?? 0)),
+    () =>
+      graphNodes
+        .filter((node): node is WorkspaceNode => node.kind === "entity")
+        .sort((a, b) => (b.degree ?? 0) - (a.degree ?? 0)),
     [graphNodes]
   );
 
   const activeJobs = (workspaceStatus?.jobs?.running ?? 0) + (workspaceStatus?.jobs?.queued ?? 0);
+  const tabs: Array<{ key: LibraryTab; label: string }> = [
+    { key: "library", label: "Library" },
+    { key: "themes", label: `Themes${collections.length ? ` ${collections.length}` : ""}` },
+    { key: "actions", label: `Actions${actions.length ? ` ${actions.length}` : ""}` },
+  ];
 
   return (
     <aside className="library">
       <div className="library-tabs" role="tablist">
-        {[
-          { key: "library", label: "Library" },
-          { key: "themes", label: `Themes${collections.length ? ` ${collections.length}` : ""}` },
-          { key: "actions", label: `Actions${actions.length ? ` ${actions.length}` : ""}` },
-        ].map((tab) => (
+        {tabs.map((tab) => (
           <button
             key={tab.key}
             type="button"
@@ -139,7 +169,10 @@ export default function LeftSidebar({
               className={nodeKind === "documents" ? "active" : ""}
               onClick={() => setNodeKind("documents")}
             >
-              Documents<span className="mono">{fileTree.reduce((sum, folder) => sum + (folder.children?.length ?? 0), 0)}</span>
+              Documents
+              <span className="mono">
+                {fileTree.reduce((sum, folder) => sum + folder.children.length, 0)}
+              </span>
             </button>
             <button
               type="button"
@@ -157,7 +190,7 @@ export default function LeftSidebar({
                   type="text"
                   placeholder="Filter documents…"
                   value={filterText}
-                  onChange={(e) => setFilterText(e.target.value)}
+                  onChange={(event) => setFilterText(event.target.value)}
                   aria-label="Filter documents"
                 />
               </div>
@@ -173,7 +206,7 @@ export default function LeftSidebar({
                       item={folder}
                       depth={0}
                       selectedId={selectedNodeId}
-                      onSelect={onSelectNode}
+                      onSelect={(node) => onSelectNode?.(node)}
                       collapsedIds={collapsedIds}
                       onToggleExpand={onToggleExpand}
                     />
@@ -184,7 +217,7 @@ export default function LeftSidebar({
                           item={child}
                           depth={1}
                           selectedId={selectedNodeId}
-                          onSelect={onSelectNode}
+                          onSelect={(node) => onSelectNode?.(node)}
                           collapsedIds={collapsedIds}
                           onToggleExpand={onToggleExpand}
                         />
@@ -235,7 +268,7 @@ export default function LeftSidebar({
                 }}
               >
                 <div className="theme-head">
-                  <span className="theme-dot" style={{ background: getCollectionColor(collection.label) }} />
+                  <span className="theme-dot" style={{ background: getCollectionColor(collection.label) ?? "var(--faint)" }} />
                   <span className="theme-label">{collection.label}</span>
                   <span className="tree-count">{collection.doc_count ?? 0}</span>
                 </div>
@@ -269,7 +302,9 @@ export default function LeftSidebar({
         <div className="activity-line">
           <span className="status-dot" style={{ background: activeJobs > 0 ? "var(--brass)" : "var(--faint)" }} />
           {activeJobs > 0 ? (
-            <span className="active">Indexing {activeJobs} file{activeJobs === 1 ? "" : "s"}…</span>
+            <span className="active">
+              Indexing {activeJobs} file{activeJobs === 1 ? "" : "s"}…
+            </span>
           ) : (
             <span>Index idle · {relativeTime(workspaceStatus?.last_indexed_at)}</span>
           )}

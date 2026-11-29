@@ -1,22 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import type { WorkspaceNode } from "../types";
 import { IconArrowUpRight, IconClose, IconSearch } from "./icons";
 import FileIcon from "./FileIcon";
 import { getExtColor } from "../data/theme";
 
-export default function SearchBar({ onSelectNode, onSearch, graphNodes = [] }) {
+interface SearchBarProps {
+  onSelectNode?: (node: WorkspaceNode, chunkId?: string | null) => void;
+  onSearch?: (query: string) => void;
+  graphNodes?: WorkspaceNode[];
+}
+
+export default function SearchBar({ onSelectNode, onSearch, graphNodes = [] }: SearchBarProps) {
   const [query, setQuery] = useState("");
   const [isFocused, setIsFocused] = useState(false);
   const [selectedIdx, setSelectedIdx] = useState(0);
-  const inputRef = useRef(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
-    const onKey = (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === "k") {
+        event.preventDefault();
         inputRef.current?.focus();
         inputRef.current?.select();
       }
-      if (e.key === "Escape") {
+      if (event.key === "Escape") {
         setQuery("");
         setIsFocused(false);
         inputRef.current?.blur();
@@ -44,7 +52,7 @@ export default function SearchBar({ onSelectNode, onSearch, graphNodes = [] }) {
     inputRef.current?.blur();
   };
 
-  const commitSelection = (node) => {
+  const commitSelection = (node: WorkspaceNode) => {
     onSelectNode?.(node);
     setQuery("");
     close();
@@ -56,19 +64,19 @@ export default function SearchBar({ onSelectNode, onSearch, graphNodes = [] }) {
     close();
   };
 
-  const handleKeyDown = (e) => {
-    if (e.key === "ArrowDown") {
-      e.preventDefault();
-      setSelectedIdx((i) => Math.min(i + 1, Math.max(0, suggestions.length - 1)));
-    } else if (e.key === "ArrowUp") {
-      e.preventDefault();
-      setSelectedIdx((i) => Math.max(i - 1, 0));
-    } else if (e.key === "Enter") {
-      e.preventDefault();
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setSelectedIdx((index) => Math.min(index + 1, Math.max(0, suggestions.length - 1)));
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setSelectedIdx((index) => Math.max(index - 1, 0));
+    } else if (event.key === "Enter") {
+      event.preventDefault();
       if (suggestions.length > 0 && suggestions[selectedIdx]) commitSelection(suggestions[selectedIdx]);
       else if (query.trim()) runSearch();
-    } else if (e.key === "Escape") {
-      e.preventDefault();
+    } else if (event.key === "Escape") {
+      event.preventDefault();
       setQuery("");
       close();
     }
@@ -85,8 +93,8 @@ export default function SearchBar({ onSelectNode, onSearch, graphNodes = [] }) {
           type="text"
           placeholder="Search or ask…"
           value={query}
-          onChange={(e) => {
-            setQuery(e.target.value);
+          onChange={(event) => {
+            setQuery(event.target.value);
             setSelectedIdx(0);
           }}
           onFocus={() => setIsFocused(true)}
@@ -113,16 +121,16 @@ export default function SearchBar({ onSelectNode, onSearch, graphNodes = [] }) {
 
       {showDropdown && (
         <div className="search-dropdown" role="listbox">
-          {suggestions.map((node, i) => (
+          {suggestions.map((node, index) => (
             <button
               key={node.id}
               type="button"
               role="option"
-              aria-selected={i === selectedIdx}
-              className={`search-row ${i === selectedIdx ? "active" : ""}`}
-              onMouseEnter={() => setSelectedIdx(i)}
-              onMouseDown={(e) => {
-                e.preventDefault();
+              aria-selected={index === selectedIdx}
+              className={`search-row ${index === selectedIdx ? "active" : ""}`}
+              onMouseEnter={() => setSelectedIdx(index)}
+              onMouseDown={(event) => {
+                event.preventDefault();
                 commitSelection(node);
               }}
             >
@@ -141,8 +149,8 @@ export default function SearchBar({ onSelectNode, onSearch, graphNodes = [] }) {
           <button
             type="button"
             className="search-row ask"
-            onMouseDown={(e) => {
-              e.preventDefault();
+            onMouseDown={(event) => {
+              event.preventDefault();
               runSearch();
             }}
           >

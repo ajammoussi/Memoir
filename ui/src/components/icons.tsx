@@ -1,4 +1,8 @@
-const base = {
+import type { ReactNode, SVGProps } from "react";
+
+export type IconProps = SVGProps<SVGSVGElement> & { size?: number };
+
+const base: SVGProps<SVGSVGElement> = {
   width: 24,
   height: 24,
   viewBox: "0 0 24 24",
@@ -10,7 +14,7 @@ const base = {
   "aria-hidden": "true",
 };
 
-function Icon({ children, size, ...rest }) {
+function Icon({ children, size, ...rest }: IconProps & { children: ReactNode }) {
   return (
     <svg {...base} width={size ?? base.width} height={size ?? base.height} {...rest}>
       {children}
@@ -18,7 +22,7 @@ function Icon({ children, size, ...rest }) {
   );
 }
 
-export function MemoirMark({ size = 20 }) {
+export function MemoirMark({ size = 20 }: IconProps) {
   return (
     <svg width={size} height={size} viewBox="0 0 24 24" fill="none" aria-hidden="true">
       <circle cx="12" cy="12" r="4.2" stroke="currentColor" strokeWidth="1.4" />
@@ -37,39 +41,39 @@ export function MemoirMark({ size = 20 }) {
   );
 }
 
-export const IconSearch = (props) => (
+export const IconSearch = (props: IconProps) => (
   <Icon {...props}>
     <circle cx="11" cy="11" r="6.5" />
     <path d="m16 16 4 4" />
   </Icon>
 );
 
-export const IconPlus = (props) => (
+export const IconPlus = (props: IconProps) => (
   <Icon {...props}>
     <path d="M12 5v14M5 12h14" />
   </Icon>
 );
 
-export const IconClose = (props) => (
+export const IconClose = (props: IconProps) => (
   <Icon {...props}>
     <path d="m6 6 12 12M18 6 6 18" />
   </Icon>
 );
 
-export const IconChevron = (props) => (
+export const IconChevron = (props: IconProps) => (
   <Icon {...props}>
     <path d="m9 6 6 6-6 6" />
   </Icon>
 );
 
-export const IconFile = (props) => (
+export const IconFile = (props: IconProps) => (
   <Icon {...props}>
     <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
     <path d="M14 3v5h5" />
   </Icon>
 );
 
-export const IconImage = (props) => (
+export const IconImage = (props: IconProps) => (
   <Icon {...props}>
     <rect x="3" y="4" width="18" height="16" rx="2" />
     <circle cx="8.5" cy="9.5" r="1.6" />
@@ -77,14 +81,14 @@ export const IconImage = (props) => (
   </Icon>
 );
 
-export const IconTable = (props) => (
+export const IconTable = (props: IconProps) => (
   <Icon {...props}>
     <rect x="3" y="4" width="18" height="16" rx="2" />
     <path d="M3 10h18M9 10v10M15 10v10" />
   </Icon>
 );
 
-export const IconAudio = (props) => (
+export const IconAudio = (props: IconProps) => (
   <Icon {...props}>
     <path d="M9 18V6l10-2v12" />
     <circle cx="6.5" cy="18" r="2.5" />
@@ -92,7 +96,7 @@ export const IconAudio = (props) => (
   </Icon>
 );
 
-export const IconPdf = (props) => (
+export const IconPdf = (props: IconProps) => (
   <Icon {...props}>
     <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
     <path d="M14 3v5h5" />
@@ -100,71 +104,71 @@ export const IconPdf = (props) => (
   </Icon>
 );
 
-export const IconDoc = (props) => (
+export const IconDoc = (props: IconProps) => (
   <Icon {...props}>
     <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
     <path d="M14 3v5h5M8.5 13h7M8.5 16h5" />
   </Icon>
 );
 
-export const IconCode = (props) => (
+export const IconCode = (props: IconProps) => (
   <Icon {...props}>
     <path d="m9 8-5 4 5 4M15 8l5 4-5 4" />
   </Icon>
 );
 
-export const IconFolder = (props) => (
+export const IconFolder = (props: IconProps) => (
   <Icon {...props}>
     <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
   </Icon>
 );
 
-export const IconZoomIn = (props) => (
+export const IconZoomIn = (props: IconProps) => (
   <Icon {...props}>
     <circle cx="11" cy="11" r="6.5" />
     <path d="m16 16 4 4M11 8.5v5M8.5 11h5" />
   </Icon>
 );
 
-export const IconZoomOut = (props) => (
+export const IconZoomOut = (props: IconProps) => (
   <Icon {...props}>
     <circle cx="11" cy="11" r="6.5" />
     <path d="m16 16 4 4M8.5 11h5" />
   </Icon>
 );
 
-export const IconFit = (props) => (
+export const IconFit = (props: IconProps) => (
   <Icon {...props}>
     <path d="M4 9V5h4M20 9V5h-4M4 15v4h4M20 15v4h-4" />
   </Icon>
 );
 
-export const IconLayers = (props) => (
+export const IconLayers = (props: IconProps) => (
   <Icon {...props}>
     <path d="m12 3 9 5-9 5-9-5Z" />
     <path d="m3 12 9 5 9-5M3 16l9 5 9-5" />
   </Icon>
 );
 
-export const IconSend = (props) => (
+export const IconSend = (props: IconProps) => (
   <Icon {...props}>
     <path d="M12 19V5M6 11l6-6 6 6" />
   </Icon>
 );
 
-export const IconStop = (props) => (
+export const IconStop = (props: IconProps) => (
   <Icon {...props}>
     <rect x="7" y="7" width="10" height="10" rx="1" fill="currentColor" stroke="none" />
   </Icon>
 );
 
-export const IconTrash = (props) => (
+export const IconTrash = (props: IconProps) => (
   <Icon {...props}>
     <path d="M4 7h16M9 7V5h6v2M7 7l1 13h8l1-13M10 11v5M14 11v5" />
   </Icon>
 );
 
-export const IconArrowUpRight = (props) => (
+export const IconArrowUpRight = (props: IconProps) => (
   <Icon {...props}>
     <path d="M7 17 17 7M8 7h9v9" />
   </Icon>

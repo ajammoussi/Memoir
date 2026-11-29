@@ -1,10 +1,19 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import type {
+  ActionView,
+  DocumentSummary,
+  InspectorStats,
+  RelatedDocument,
+  WhyRelated,
+  WorkspaceNode,
+} from "../types";
 import { getCollectionColor, getExtColor, relativeTime } from "../data/theme";
 import { useDocumentDetail } from "../data/useDocumentDetail";
 import FileIcon from "./FileIcon";
 import { IconArrowUpRight, IconClose, IconFit } from "./icons";
 
-function cleanSummary(text) {
+function cleanSummary(text?: string | null): string {
   return (text || "")
     .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
     .replace(/^\s*#{1,6}\s*/gm, "")
@@ -14,7 +23,7 @@ function cleanSummary(text) {
     .trim();
 }
 
-function tidyTopics(values) {
+function tidyTopics(values?: string[]): string[] {
   const generic = new Set([
     "scope",
     "analysis",
@@ -30,13 +39,22 @@ function tidyTopics(values) {
     "introduction",
     "conclusion",
   ]);
-  const out = [];
-  for (const raw of Array.isArray(values) ? values : []) {
-    const topic = String(raw || "").replace(/[_-]+/g, " ").replace(/\s+/g, " ").trim();
+  const out: string[] = [];
+  for (const raw of values ?? []) {
+    const topic = String(raw || "")
+      .replace(/[_-]+/g, " ")
+      .replace(/\s+/g, " ")
+      .trim();
     if (!topic) continue;
     const words = topic.toLowerCase().split(" ");
-    if (generic.has(words[0]) || generic.has(words.join(" "))) continue;
-    if (out.some((item) => item.toLowerCase().includes(topic.toLowerCase()) || topic.toLowerCase().includes(item.toLowerCase()))) {
+    if (generic.has(words[0] ?? "") || generic.has(words.join(" "))) continue;
+    if (
+      out.some(
+        (item) =>
+          item.toLowerCase().includes(topic.toLowerCase()) ||
+          topic.toLowerCase().includes(item.toLowerCase())
+      )
+    ) {
       continue;
     }
     out.push(topic);
@@ -45,10 +63,12 @@ function tidyTopics(values) {
   return out;
 }
 
-function reasonFor(why) {
+function reasonFor(why?: WhyRelated): string {
   const topics = Array.isArray(why?.shared_topics) ? why.shared_topics.filter(Boolean) : [];
   const entities = Array.isArray(why?.shared_entities)
-    ? why.shared_entities.map((item) => item?.name).filter(Boolean)
+    ? why.shared_entities
+        .map((item) => item?.name)
+        .filter((name): name is string => Boolean(name))
     : [];
   if (entities.length) {
     const first = entities.slice(0, 2).join(" and ");
@@ -74,7 +94,13 @@ function reasonFor(why) {
   return text;
 }
 
-function Section({ num, label, children }) {
+interface SectionProps {
+  num: string;
+  label: string;
+  children: ReactNode;
+}
+
+function Section({ num, label, children }: SectionProps) {
   return (
     <section className="insp-section">
       <div className="insp-label">
@@ -86,7 +112,7 @@ function Section({ num, label, children }) {
   );
 }
 
-function SkeletonBlock({ rows = 2 }) {
+function SkeletonBlock({ rows = 2 }: { rows?: number }) {
   return (
     <div aria-hidden="true">
       <div className="skeleton skel-line" style={{ width: "92%" }} />
@@ -99,23 +125,23 @@ function SkeletonBlock({ rows = 2 }) {
   );
 }
 
-function Overview({ stats }) {
-  const labels = Array.isArray(stats?.collectionLabels) ? stats.collectionLabels.slice(0, 6) : [];
+function Overview({ stats }: { stats: InspectorStats }) {
+  const labels = Array.isArray(stats.collectionLabels) ? stats.collectionLabels.slice(0, 6) : [];
   return (
     <div className="insp-section workspace-overview">
       <h3>Workspace</h3>
       <div className="overview-stats">
         <div className="overview-row">
           <span>Documents</span>
-          <span className="mono">{stats?.documents ?? 0}</span>
+          <span className="mono">{stats.documents}</span>
         </div>
         <div className="overview-row">
           <span>Themes</span>
-          <span className="mono">{stats?.themes ?? 0}</span>
+          <span className="mono">{stats.themes}</span>
         </div>
         <div className="overview-row">
           <span>Open actions</span>
-          <span className="mono">{stats?.actions ?? 0}</span>
+          <span className="mono">{stats.actions}</span>
         </div>
       </div>
       {labels.length > 0 && (
@@ -128,7 +154,7 @@ function Overview({ stats }) {
                   width: 5,
                   height: 5,
                   borderRadius: "50%",
-                  background: getCollectionColor(label),
+                  background: getCollectionColor(label) ?? "var(--faint)",
                   marginRight: 5,
                 }}
               />
@@ -142,6 +168,20 @@ function Overview({ stats }) {
   );
 }
 
+interface InspectorProps {
+  selectedNode: WorkspaceNode | null;
+  neighborMap: Map<string, Set<string>>;
+  graphNodes?: WorkspaceNode[];
+  focusChunkId?: string | null;
+  revision?: string;
+  onSelectNode?: (node: WorkspaceNode) => void;
+  onOpenDocument?: (docId: string, chunkId: string | null) => void;
+  onFocusChunk?: (docId: string, chunkId: string) => void;
+  onClose: () => void;
+  onLocate?: (nodeId: string) => void;
+  stats: InspectorStats;
+}
+
 export default function Inspector({
   selectedNode,
   neighborMap,
@@ -153,13 +193,19 @@ export default function Inspector({
   onFocusChunk,
   onClose,
   onLocate,
-  stats = {},
-}) {
+  stats,
+}: InspectorProps) {
   const selectedDocId = selectedNode?.kind === "document" ? selectedNode.docId : null;
   const isEntity = selectedNode?.kind === "entity";
-  const [summaryState, setSummaryState] = useState({ id: null, open: false });
-  const [linksState, setLinksState] = useState({ id: null, open: false });
-  const bodyRef = useRef(null);
+  const [summaryState, setSummaryState] = useState<{ id: string | null; open: boolean }>({
+    id: null,
+    open: false,
+  });
+  const [linksState, setLinksState] = useState<{ id: string | null; open: boolean }>({
+    id: null,
+    open: false,
+  });
+  const bodyRef = useRef<HTMLElement | null>(null);
 
   const { detail, loading, refreshing, error, retry } = useDocumentDetail({
     docId: selectedDocId,
@@ -181,11 +227,11 @@ export default function Inspector({
 
   const connectedDocs = useMemo(() => {
     if (!selectedNode || !isEntity) return [];
-    const ids = neighborMap?.get(selectedNode.id);
+    const ids = neighborMap.get(selectedNode.id);
     if (!ids) return [];
     return Array.from(ids)
       .map((id) => graphNodes.find((node) => node.id === id))
-      .filter((node) => node?.kind === "document");
+      .filter((node): node is WorkspaceNode => node?.kind === "document");
   }, [selectedNode, isEntity, neighborMap, graphNodes]);
 
   if (!selectedNode) {
@@ -197,18 +243,18 @@ export default function Inspector({
             <span className="badge">Idle</span>
           </div>
         </div>
-        <div className="inspector-body" ref={bodyRef}>
+        <article className="inspector-body" ref={bodyRef}>
           <Overview stats={stats} />
-        </div>
+        </article>
       </div>
     );
   }
 
-  const documentInfo = detail?.document || null;
+  const documentInfo: DocumentSummary | null = detail?.document || null;
   const summary = cleanSummary(documentInfo?.summary || selectedNode.summary || "");
   const topics = tidyTopics(detail?.topics?.length ? detail.topics : selectedNode.topics || []);
-  const related = detail?.related || [];
-  const actions = detail?.action_items || [];
+  const related: RelatedDocument[] = detail?.related || [];
+  const actions: ActionView[] = detail?.action_items || [];
   const chunks = detail?.chunks || [];
   const enriching = Boolean(documentInfo?.enriching);
   const visibleRelated = showAllLinks ? related : related.slice(0, 4);
@@ -241,7 +287,10 @@ export default function Inspector({
         <div className="inspector-sub">
           <span>{isEntity ? "Entity" : path || "Document"}</span>
           {documentInfo?.collection_label && (
-            <span className="badge" style={{ color: getCollectionColor(documentInfo.collection_label) }}>
+            <span
+              className="badge"
+              style={{ color: getCollectionColor(documentInfo.collection_label) ?? undefined }}
+            >
               {documentInfo.collection_label}
             </span>
           )}
@@ -284,9 +333,7 @@ export default function Inspector({
                     <button
                       type="button"
                       className="text-btn"
-                      onClick={() =>
-                        setSummaryState({ id: selectedNode.id, open: !summaryOpen })
-                      }
+                      onClick={() => setSummaryState({ id: selectedNode.id, open: !summaryOpen })}
                     >
                       {summaryOpen ? "Less" : "More"}
                     </button>
@@ -328,8 +375,8 @@ export default function Inspector({
               ) : (
                 <>
                   {visibleRelated.map((item) => {
-                    const why = item.why_related || {};
-                    const sharedTopics = Array.isArray(why.shared_topics) ? why.shared_topics.slice(0, 3) : [];
+                    const why = item.why_related;
+                    const sharedTopics = Array.isArray(why?.shared_topics) ? why.shared_topics.slice(0, 3) : [];
                     return (
                       <div key={item.doc_id} className="related-block">
                         <button
@@ -381,9 +428,7 @@ export default function Inspector({
                     <button
                       type="button"
                       className="text-btn"
-                      onClick={() =>
-                        setLinksState({ id: selectedNode.id, open: !showAllLinks })
-                      }
+                      onClick={() => setLinksState({ id: selectedNode.id, open: !showAllLinks })}
                     >
                       {showAllLinks ? "Show less" : `Show ${related.length - 4} more`}
                     </button>
@@ -444,11 +489,13 @@ export default function Inspector({
                     <div key={chunk.id} className={`passage ${focused ? "focus" : ""}`} data-chunk={chunk.id}>
                       <div className="passage-head">
                         <span>#{chunk.chunk_index}</span>
-                        {chunk.section_path?.length > 0 && <span>{chunk.section_path.join(" › ")}</span>}
+                        {chunk.section_path.length > 0 && <span>{chunk.section_path.join(" › ")}</span>}
                         {chunk.page_start != null && (
                           <span>
                             p.{chunk.page_start}
-                            {chunk.page_end != null && chunk.page_end !== chunk.page_start ? `–${chunk.page_end}` : ""}
+                            {chunk.page_end != null && chunk.page_end !== chunk.page_start
+                              ? `–${chunk.page_end}`
+                              : ""}
                           </span>
                         )}
                       </div>
@@ -456,7 +503,9 @@ export default function Inspector({
                         type="button"
                         className="passage-text"
                         style={{ background: "none", border: 0, padding: 0, textAlign: "left", cursor: "pointer" }}
-                        onClick={() => onFocusChunk?.(selectedDocId, chunk.id)}
+                        onClick={() => {
+                          if (selectedDocId) onFocusChunk?.(selectedDocId, chunk.id);
+                        }}
                       >
                         {cleanSummary(chunk.text)}
                       </button>
@@ -482,7 +531,7 @@ export default function Inspector({
                 </div>
                 <div className="meta-row">
                   <span className="meta-key">Chunks</span>
-                  <span className="meta-val">{enriching ? "—" : documentInfo?.num_chunks ?? chunks.length}</span>
+                  <span className="meta-val">{enriching ? "—" : (documentInfo?.num_chunks ?? chunks.length)}</span>
                 </div>
                 <div className="meta-row">
                   <span className="meta-key">Updated</span>

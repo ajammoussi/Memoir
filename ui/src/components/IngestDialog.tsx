@@ -1,31 +1,41 @@
 import { useEffect, useRef, useState } from "react";
-import { createSource, fetchJob } from "../data/api";
+import type { JobView } from "../types";
+import { errorMessage, createSource, fetchJob, type SourceKind } from "../data/api";
 import { IconClose } from "./icons";
 
-const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
+const TERMINAL: Record<string, true> = { succeeded: true, failed: true, cancelled: true };
+const isTerminal = (status?: string | null) => Boolean(status && TERMINAL[status]);
 const POLL_MS = 1500;
 
-export default function IngestDialog({ onClose, onIngestComplete }) {
-  const [mode, setMode] = useState("local");
-  const [provider, setProvider] = useState("gdrive");
+type IngestMode = "local" | "cloud";
+type CloudProvider = Extract<SourceKind, "gdrive" | "onedrive">;
+
+interface IngestDialogProps {
+  onClose: () => void;
+  onIngestComplete?: (job: JobView) => void;
+}
+
+export default function IngestDialog({ onClose, onIngestComplete }: IngestDialogProps) {
+  const [mode, setMode] = useState<IngestMode>("local");
+  const [provider, setProvider] = useState<CloudProvider>("gdrive");
   const [uri, setUri] = useState("");
   const [recursive, setRecursive] = useState(true);
   const [submitting, setSubmitting] = useState(false);
-  const [jobId, setJobId] = useState(null);
-  const [job, setJob] = useState(null);
-  const [error, setError] = useState(null);
+  const [jobId, setJobId] = useState<string | null>(null);
+  const [job, setJob] = useState<JobView | null>(null);
+  const [error, setError] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
-  const inputRef = useRef(null);
-  const startedAtRef = useRef(null);
-  const notifiedRef = useRef(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
+  const startedAtRef = useRef<number | null>(null);
+  const notifiedRef = useRef<string | null>(null);
 
   useEffect(() => {
     inputRef.current?.focus();
   }, []);
 
   useEffect(() => {
-    const onKey = (e) => {
-      if (e.key === "Escape") onClose?.();
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
@@ -34,27 +44,27 @@ export default function IngestDialog({ onClose, onIngestComplete }) {
   useEffect(() => {
     if (!jobId) return undefined;
     let cancelled = false;
-    let timer = null;
+    let timer: number | undefined;
 
     const tick = async () => {
       try {
         const nextJob = await fetchJob(jobId);
         if (cancelled) return;
         setJob(nextJob);
-        if (TERMINAL.has(nextJob.status)) {
+        if (isTerminal(nextJob.status)) {
           if (notifiedRef.current !== jobId) {
             notifiedRef.current = jobId;
             onIngestComplete?.(nextJob);
           }
           return;
         }
-      } catch (err) {
-        if (!cancelled) setError(err?.detail || err?.message || "Failed to poll the job");
+      } catch (err: unknown) {
+        if (!cancelled) setError(errorMessage(err, "Failed to poll the job"));
       }
-      if (!cancelled) timer = setTimeout(tick, POLL_MS);
+      if (!cancelled) timer = window.setTimeout(tick, POLL_MS);
     };
 
-    tick();
+    void tick();
     return () => {
       cancelled = true;
       clearTimeout(timer);
@@ -62,7 +72,7 @@ export default function IngestDialog({ onClose, onIngestComplete }) {
   }, [jobId, onIngestComplete]);
 
   useEffect(() => {
-    if (!jobId || TERMINAL.has(job?.status || "")) return undefined;
+    if (!jobId || isTerminal(job?.status)) return undefined;
     const interval = setInterval(() => {
       if (startedAtRef.current) {
         setElapsed(Math.floor((Date.now() - startedAtRef.current) / 1000));
@@ -92,8 +102,8 @@ export default function IngestDialog({ onClose, onIngestComplete }) {
         recursive,
       });
       setJobId(response.job_id);
-    } catch (err) {
-      setError(err?.detail || err?.message || "Failed to start ingestion");
+    } catch (err: unknown) {
+      setError(errorMessage(err, "Failed to start ingestion"));
     } finally {
       setSubmitting(false);
     }
@@ -109,15 +119,15 @@ export default function IngestDialog({ onClose, onIngestComplete }) {
   };
 
   const status = job?.status || (jobId ? "queued" : null);
-  const terminal = TERMINAL.has(status || "");
+  const terminal = isTerminal(status);
   const succeeded = status === "succeeded";
   const failed = status === "failed" || status === "cancelled";
 
   return (
     <div
       className="dialog-backdrop"
-      onMouseDown={(e) => {
-        if (e.target === e.currentTarget) onClose?.();
+      onMouseDown={(event) => {
+        if (event.target === event.currentTarget) onClose();
       }}
     >
       <div className="dialog" role="dialog" aria-modal="true" aria-label="Add a source">
@@ -157,7 +167,13 @@ export default function IngestDialog({ onClose, onIngestComplete }) {
             {mode === "cloud" && (
               <label className="field">
                 <span className="field-label">Provider</span>
-                <select value={provider} onChange={(e) => setProvider(e.target.value)}>
+                <select
+                  value={provider}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    if (value === "gdrive" || value === "onedrive") setProvider(value);
+                  }}
+                >
                   <option value="gdrive">Google Drive</option>
                   <option value="onedrive">OneDrive</option>
                 </select>
@@ -170,20 +186,20 @@ export default function IngestDialog({ onClose, onIngestComplete }) {
                 ref={inputRef}
                 type="text"
                 value={uri}
-                onChange={(e) => setUri(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") submit();
+                onChange={(event) => setUri(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") void submit();
                 }}
                 placeholder={mode === "local" ? "C:\\path\\to\\folder" : "Paste a shared folder link"}
               />
             </label>
 
             <label className="check-row">
-              <input type="checkbox" checked={recursive} onChange={(e) => setRecursive(e.target.checked)} />
+              <input type="checkbox" checked={recursive} onChange={(event) => setRecursive(event.target.checked)} />
               Include subfolders
             </label>
 
-            <button type="button" className="primary-btn" onClick={submit} disabled={submitting}>
+            <button type="button" className="primary-btn" onClick={() => void submit()} disabled={submitting}>
               {submitting ? "Starting…" : "Run ingestion"}
             </button>
 
@@ -193,7 +209,15 @@ export default function IngestDialog({ onClose, onIngestComplete }) {
           <div className="job-panel">
             <div className="job-status-line">
               <span className="job-status">
-                {status === "queued" ? "Queued" : status === "running" ? "Running" : status === "succeeded" ? "Succeeded" : status === "cancelled" ? "Cancelled" : "Failed"}
+                {status === "queued"
+                  ? "Queued"
+                  : status === "running"
+                    ? "Running"
+                    : status === "succeeded"
+                      ? "Succeeded"
+                      : status === "cancelled"
+                        ? "Cancelled"
+                        : "Failed"}
               </span>
               <span className="job-elapsed">{elapsed}s</span>
             </div>

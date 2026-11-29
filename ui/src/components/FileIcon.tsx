@@ -1,3 +1,4 @@
+import type { NodeKind } from "../types";
 import {
   IconAudio,
   IconCode,
@@ -7,12 +8,18 @@ import {
   IconLayers,
   IconPdf,
   IconTable,
+  type IconProps,
 } from "./icons";
 import { extKind } from "../data/theme";
 
-export default function FileIcon({ ext, kind = "document", size = 14, ...rest }) {
+interface FileIconProps extends IconProps {
+  ext?: string | null;
+  kind?: NodeKind;
+}
+
+export default function FileIcon({ ext, kind = "document", size = 14, ...rest }: FileIconProps) {
   const type = kind === "entity" ? "entity" : extKind(ext);
-  const common = { size, ...rest };
+  const common: IconProps = { size, ...rest };
   if (type === "entity") return <IconLayers {...common} />;
   if (type === "pdf") return <IconPdf {...common} />;
   if (type === "image") return <IconImage {...common} />;
@@ -20,6 +27,5 @@ export default function FileIcon({ ext, kind = "document", size = 14, ...rest })
   if (type === "audio") return <IconAudio {...common} />;
   if (type === "doc") return <IconDoc {...common} />;
   if (type === "code") return <IconCode {...common} />;
-  if (type === "text") return <IconFile {...common} />;
   return <IconFile {...common} />;
 }

@@ -1,5 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { clearChat, fetchChatHistory, streamChatMessage } from "../data/api";
+import type { KeyboardEvent as ReactKeyboardEvent } from "react";
+import type {
+  ChatMessage,
+  ChatMessageLike,
+  ChatResponse,
+  Citation,
+  Confidence,
+  GraphHighlightPayload,
+  PendingMessage,
+  RelatedDocument,
+} from "../types";
+import { clearChat, errorMessage, fetchChatHistory, streamChatMessage } from "../data/api";
 import { IconFile, IconSend, IconStop, IconTrash } from "./icons";
 
 const CITATION_RE = /(\[S\d+\]|\*\*[^*]+\*\*|`[^`]+`)/g;
@@ -10,7 +21,7 @@ const PROMPTS = [
   "Which open actions touch revenue?",
 ];
 
-const WARNING_COPY = {
+const WARNING_COPY: Record<string, string> = {
   weak_support: "Some sentences have limited support.",
   no_citations: "No citations were attached.",
   unknown_citations: "Some citations could not be resolved.",
@@ -18,8 +29,16 @@ const WARNING_COPY = {
   empty_workspace: "No documents are indexed yet.",
 };
 
-function InlineText({ text, citations, onOpen }) {
-  const parts = String(text ?? "").split(CITATION_RE).filter((part) => part !== "");
+interface InlineTextProps {
+  text: string;
+  citations?: Citation[];
+  onOpen?: (docId: string, chunkId: string | null) => void;
+}
+
+function InlineText({ text, citations, onOpen }: InlineTextProps) {
+  const parts = String(text ?? "")
+    .split(CITATION_RE)
+    .filter((part) => part !== "");
   return (
     <>
       {parts.map((part, index) => {
@@ -31,7 +50,11 @@ function InlineText({ text, citations, onOpen }) {
               key={`${id}-${index}`}
               type="button"
               className="citation-chip"
-              title={citation ? `${citation.title || citation.file_name}${citation.section ? ` › ${citation.section}` : ""}` : id}
+              title={
+                citation
+                  ? `${citation.title || citation.file_name}${citation.section ? ` › ${citation.section}` : ""}`
+                  : id
+              }
               onClick={(event) => {
                 event.stopPropagation();
                 if (citation) onOpen?.(citation.doc_id, citation.chunk_id);
@@ -53,7 +76,13 @@ function InlineText({ text, citations, onOpen }) {
   );
 }
 
-function AnswerBody({ content, citations, onOpen }) {
+interface AnswerBodyProps {
+  content: string;
+  citations?: Citation[];
+  onOpen?: (docId: string, chunkId: string | null) => void;
+}
+
+function AnswerBody({ content, citations, onOpen }: AnswerBodyProps) {
   const lines = String(content ?? "").split("\n");
   return (
     <div className="answer-body">
@@ -65,7 +94,7 @@ function AnswerBody({ content, citations, onOpen }) {
           return (
             <p key={index}>
               <strong>
-                <InlineText text={heading[2]} citations={citations} onOpen={onOpen} />
+                <InlineText text={heading[2] ?? ""} citations={citations} onOpen={onOpen} />
               </strong>
             </p>
           );
@@ -76,7 +105,7 @@ function AnswerBody({ content, citations, onOpen }) {
             <div key={index} style={{ display: "flex", gap: 7, marginBottom: 3 }}>
               <span style={{ color: "var(--brass-2)" }}>–</span>
               <span>
-                <InlineText text={bullet[1]} citations={citations} onOpen={onOpen} />
+                <InlineText text={bullet[1] ?? ""} citations={citations} onOpen={onOpen} />
               </span>
             </div>
           );
@@ -89,7 +118,7 @@ function AnswerBody({ content, citations, onOpen }) {
                 {numbered[1]}
               </span>
               <span>
-                <InlineText text={numbered[2]} citations={citations} onOpen={onOpen} />
+                <InlineText text={numbered[2] ?? ""} citations={citations} onOpen={onOpen} />
               </span>
             </div>
           );
@@ -104,36 +133,43 @@ function AnswerBody({ content, citations, onOpen }) {
   );
 }
 
-function warningLines(warnings) {
-  const lines = [];
-  for (const warning of Array.isArray(warnings) ? warnings : []) {
-    if (typeof warning !== "string" || warning.startsWith("weak:")) continue;
+function warningLines(warnings?: string[]): string[] {
+  const lines: string[] = [];
+  for (const warning of warnings ?? []) {
+    if (warning.startsWith("weak:")) continue;
     const copy = WARNING_COPY[warning];
     if (copy && !lines.includes(copy)) lines.push(copy);
   }
   return lines;
 }
 
-function confidenceColor(label) {
+function confidenceColor(label: Confidence["label"]): string {
   if (label === "high") return "var(--success)";
   if (label === "medium") return "var(--brass)";
   return "var(--danger)";
 }
 
-function normalizeMessage(message) {
+function normalizeMessage(message: ChatMessageLike): ChatMessage {
   return {
-    id: message.id || message.message_id || `msg-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    id:
+      message.id ||
+      message.message_id ||
+      `msg-${Date.now()}-${Math.random().toString(16).slice(2)}`,
     role: message.role || "assistant",
     content: message.content ?? message.answer ?? "",
     citations: Array.isArray(message.citations) ? message.citations : [],
-    related: Array.isArray(message.related) ? message.related : Array.isArray(message.related_documents) ? message.related_documents : [],
+    related: Array.isArray(message.related)
+      ? message.related
+      : Array.isArray(message.related_documents)
+        ? message.related_documents
+        : [],
     confidence: message.confidence || null,
     warnings: Array.isArray(message.warnings) ? message.warnings : [],
     graph: message.graph || null,
   };
 }
 
-function StageLine({ stage }) {
+function StageLine({ stage }: { stage: string }) {
   const text = stage === "writing" ? "Writing" : "Searching the archive";
   return (
     <div className="stream-stage">
@@ -147,27 +183,42 @@ function StageLine({ stage }) {
   );
 }
 
-export default function ChatPanel({ sessionId = "default", onSelectDocument, onHighlightGraph }) {
-  const [messages, setMessages] = useState([]);
+interface ChatPanelProps {
+  sessionId?: string;
+  onSelectDocument?: (docId: string, chunkId: string | null) => void;
+  onHighlightGraph?: (payload: GraphHighlightPayload) => void;
+}
+
+export default function ChatPanel({
+  sessionId = "default",
+  onSelectDocument,
+  onHighlightGraph,
+}: ChatPanelProps) {
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
-  const [pending, setPending] = useState(null);
+  const [pending, setPending] = useState<PendingMessage | null>(null);
   const [historyLoading, setHistoryLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const [error, setError] = useState<string | null>(null);
   const [clearArmed, setClearArmed] = useState(false);
-  const pendingRef = useRef(null);
-  const abortRef = useRef(null);
-  const scrollRef = useRef(null);
+  const pendingRef = useRef<PendingMessage | null>(null);
+  const abortRef = useRef<AbortController | null>(null);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
   const stickRef = useRef(true);
   const lastQueryRef = useRef("");
-  const inputRef = useRef(null);
-  const clearTimerRef = useRef(null);
+  const inputRef = useRef<HTMLTextAreaElement | null>(null);
+  const clearTimerRef = useRef<number | undefined>(undefined);
 
-  const updatePending = useCallback((updater) => {
-    const previous = pendingRef.current;
-    const next = typeof updater === "function" ? updater(previous) : updater;
-    pendingRef.current = next;
-    setPending(next);
-  }, []);
+  const pendingText = useCallback(() => pendingRef.current?.content ?? "", []);
+
+  const updatePending = useCallback(
+    (updater: PendingMessage | null | ((previous: PendingMessage | null) => PendingMessage | null)) => {
+      const previous = pendingRef.current;
+      const next = typeof updater === "function" ? updater(previous) : updater;
+      pendingRef.current = next;
+      setPending(next);
+    },
+    []
+  );
 
   useEffect(() => {
     let cancelled = false;
@@ -175,7 +226,7 @@ export default function ChatPanel({ sessionId = "default", onSelectDocument, onH
     fetchChatHistory(sessionId, 20)
       .then((response) => {
         if (cancelled) return;
-        setMessages((Array.isArray(response?.messages) ? response.messages : []).map(normalizeMessage));
+        setMessages((response.messages ?? []).map(normalizeMessage));
       })
       .catch(() => {
         if (!cancelled) setMessages([]);
@@ -190,15 +241,15 @@ export default function ChatPanel({ sessionId = "default", onSelectDocument, onH
 
   useEffect(() => {
     if (!stickRef.current) return;
-    const el = scrollRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
+    const element = scrollRef.current;
+    if (element) element.scrollTop = element.scrollHeight;
   }, [messages, pending]);
 
   useEffect(() => {
-    const el = inputRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    el.style.height = `${Math.min(el.scrollHeight, 120)}px`;
+    const element = inputRef.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${Math.min(element.scrollHeight, 120)}px`;
   }, [input]);
 
   useEffect(
@@ -210,16 +261,25 @@ export default function ChatPanel({ sessionId = "default", onSelectDocument, onH
   );
 
   const openCitation = useCallback(
-    (docId, chunkId) => {
-      onSelectDocument?.(docId, chunkId ?? null);
+    (docId: string, chunkId: string | null) => {
+      onSelectDocument?.(docId, chunkId);
     },
     [onSelectDocument]
   );
 
-  const send = async (rawQuery) => {
+  const send = async (rawQuery?: string) => {
     const query = String(rawQuery ?? input).trim();
     if (!query || pendingRef.current) return;
-    const userMessage = { id: `local-${Date.now()}`, role: "user", content: query };
+    const userMessage: ChatMessage = {
+      id: `local-${Date.now()}`,
+      role: "user",
+      content: query,
+      citations: [],
+      related: [],
+      confidence: null,
+      warnings: [],
+      graph: null,
+    };
     setMessages((previous) => [...previous, userMessage]);
     setInput("");
     setError(null);
@@ -231,38 +291,62 @@ export default function ChatPanel({ sessionId = "default", onSelectDocument, onH
     abortRef.current = controller;
 
     try {
-      const response = await streamChatMessage(query, {
+      const response: ChatResponse = await streamChatMessage(query, {
         sessionId,
         topK: 10,
         signal: controller.signal,
-        onStage: (stage) => updatePending((previous) => (previous ? { ...previous, stage } : previous)),
-        onToken: (text) => updatePending((previous) => (previous ? { ...previous, content: previous.content + text } : previous)),
-        onReset: () => updatePending((previous) => (previous ? { ...previous, content: "" } : previous)),
+        onStage: (stage) =>
+          updatePending((previous) => (previous ? { ...previous, stage } : previous)),
+        onToken: (text) =>
+          updatePending((previous) =>
+            previous ? { ...previous, content: previous.content + text } : previous
+          ),
+        onReset: () =>
+          updatePending((previous) => (previous ? { ...previous, content: "" } : previous)),
       });
       const assistantMessage = normalizeMessage(response);
       setMessages((previous) => [...previous, assistantMessage]);
       updatePending(null);
       if (assistantMessage.graph) onHighlightGraph?.(assistantMessage.graph);
-    } catch (err) {
-      if (err?.name === "AbortError") {
-        const partial = pendingRef.current?.content || "";
+    } catch (err: unknown) {
+      if (err instanceof Error && err.name === "AbortError") {
+        const partial = pendingText();
         if (partial.trim()) {
           setMessages((previous) => [
             ...previous,
-            { id: `stopped-${Date.now()}`, role: "assistant", content: partial, citations: [], related: [], warnings: [], stopped: true },
+            {
+              id: `stopped-${Date.now()}`,
+              role: "assistant",
+              content: partial,
+              citations: [],
+              related: [],
+              confidence: null,
+              warnings: [],
+              graph: null,
+              stopped: true,
+            },
           ]);
         }
         updatePending(null);
       } else {
-        const partial = pendingRef.current?.content || "";
+        const partial = pendingText();
         if (partial.trim()) {
           setMessages((previous) => [
             ...previous,
-            { id: `partial-${Date.now()}`, role: "assistant", content: partial, citations: [], related: [], warnings: [] },
+            {
+              id: `partial-${Date.now()}`,
+              role: "assistant",
+              content: partial,
+              citations: [],
+              related: [],
+              confidence: null,
+              warnings: [],
+              graph: null,
+            },
           ]);
         }
         updatePending(null);
-        setError(err?.detail || err?.message || "Couldn't answer that. Try again.");
+        setError(errorMessage(err, "Couldn't answer that. Try again."));
       }
     } finally {
       abortRef.current = null;
@@ -274,10 +358,10 @@ export default function ChatPanel({ sessionId = "default", onSelectDocument, onH
     abortRef.current?.abort();
   };
 
-  const handleKeyDown = (event) => {
+  const handleKeyDown = (event: ReactKeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === "Enter" && !event.shiftKey) {
       event.preventDefault();
-      send();
+      void send();
     }
   };
 
@@ -285,7 +369,7 @@ export default function ChatPanel({ sessionId = "default", onSelectDocument, onH
     if (!clearArmed) {
       setClearArmed(true);
       clearTimeout(clearTimerRef.current);
-      clearTimerRef.current = setTimeout(() => setClearArmed(false), 3000);
+      clearTimerRef.current = window.setTimeout(() => setClearArmed(false), 3000);
       return;
     }
     clearTimeout(clearTimerRef.current);
@@ -296,9 +380,11 @@ export default function ChatPanel({ sessionId = "default", onSelectDocument, onH
         setMessages([]);
         updatePending(null);
         setError(null);
-        onHighlightGraph?.({ doc_ids: [], entity_ids: [] });
+        onHighlightGraph?.({ highlight: { doc_ids: [], entity_ids: [] } });
       })
-      .catch((err) => setError(err?.detail || err?.message || "Failed to clear conversation."));
+      .catch((err: unknown) =>
+        setError(errorMessage(err, "Failed to clear conversation."))
+      );
   };
 
   const loading = Boolean(pending);
@@ -317,7 +403,13 @@ export default function ChatPanel({ sessionId = "default", onSelectDocument, onH
             aria-label="Clear conversation"
             onClick={armClear}
           >
-            {clearArmed ? <span className="mono" style={{ fontSize: 9, color: "var(--danger)" }}>Clear?</span> : <IconTrash size={13} />}
+            {clearArmed ? (
+              <span className="mono" style={{ fontSize: 9, color: "var(--danger)" }}>
+                Clear?
+              </span>
+            ) : (
+              <IconTrash size={13} />
+            )}
           </button>
         </div>
       </div>
@@ -327,8 +419,8 @@ export default function ChatPanel({ sessionId = "default", onSelectDocument, onH
         ref={scrollRef}
         aria-live="polite"
         onScroll={(event) => {
-          const el = event.currentTarget;
-          stickRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80;
+          const element = event.currentTarget;
+          stickRef.current = element.scrollHeight - element.scrollTop - element.clientHeight < 80;
         }}
       >
         {historyLoading && messages.length === 0 && <div className="chat-loading">Reading history…</div>}
@@ -339,7 +431,7 @@ export default function ChatPanel({ sessionId = "default", onSelectDocument, onH
             <p>Every answer stays tied to the documents behind it.</p>
             <div className="prompt-list">
               {PROMPTS.map((prompt) => (
-                <button key={prompt} type="button" className="prompt-btn" onClick={() => send(prompt)}>
+                <button key={prompt} type="button" className="prompt-btn" onClick={() => void send(prompt)}>
                   {prompt}
                 </button>
               ))}
@@ -356,7 +448,7 @@ export default function ChatPanel({ sessionId = "default", onSelectDocument, onH
             );
           }
           const citations = Array.isArray(message.citations) ? message.citations : [];
-          const related = Array.isArray(message.related) ? message.related : [];
+          const related: RelatedDocument[] = Array.isArray(message.related) ? message.related : [];
           const notes = warningLines(message.warnings);
           const confidence = message.confidence;
           return (
@@ -365,9 +457,14 @@ export default function ChatPanel({ sessionId = "default", onSelectDocument, onH
               <AnswerBody content={message.content} citations={citations} onOpen={openCitation} />
               {confidence?.label && (
                 <div className="confidence-line">
-                  <span className="confidence-dot" style={{ background: confidenceColor(confidence.label) }} />
+                  <span
+                    className="confidence-dot"
+                    style={{ background: confidenceColor(confidence.label) }}
+                  />
                   <span style={{ textTransform: "capitalize" }}>{confidence.label} confidence</span>
-                  {typeof confidence.score === "number" && <span>· {Math.round(confidence.score * 100)}%</span>}
+                  {typeof confidence.score === "number" && (
+                    <span>· {Math.round(confidence.score * 100)}%</span>
+                  )}
                 </div>
               )}
               {notes.length > 0 && (
@@ -419,7 +516,7 @@ export default function ChatPanel({ sessionId = "default", onSelectDocument, onH
           <div className="chat-error">
             {error}
             {lastQueryRef.current && (
-              <button type="button" onClick={() => send(lastQueryRef.current)}>
+              <button type="button" onClick={() => void send(lastQueryRef.current)}>
                 Retry
               </button>
             )}
@@ -446,7 +543,7 @@ export default function ChatPanel({ sessionId = "default", onSelectDocument, onH
             <button
               type="button"
               className="send-btn"
-              onClick={() => send()}
+              onClick={() => void send()}
               disabled={!input.trim()}
               title="Send"
               aria-label="Send"

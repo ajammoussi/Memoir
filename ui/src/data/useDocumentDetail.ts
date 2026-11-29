@@ -1,12 +1,26 @@
 import { useCallback, useEffect, useState } from "react";
-import { fetchDocument } from "./api";
+import type { DocumentDetail } from "../types";
+import { errorMessage, fetchDocument } from "./api";
 
-const detailCache = new Map();
+const detailCache = new Map<string, DocumentDetail>();
 
-export function useDocumentDetail({ docId, revision }) {
-  const [details, setDetails] = useState({});
-  const [errors, setErrors] = useState({});
-  const [loadedRevisions, setLoadedRevisions] = useState({});
+interface UseDocumentDetailOptions {
+  docId: string | null;
+  revision: string;
+}
+
+export interface UseDocumentDetailResult {
+  detail: DocumentDetail | null;
+  loading: boolean;
+  refreshing: boolean;
+  error: string | null;
+  retry: () => void;
+}
+
+export function useDocumentDetail({ docId, revision }: UseDocumentDetailOptions): UseDocumentDetailResult {
+  const [details, setDetails] = useState<Record<string, DocumentDetail>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [loadedRevisions, setLoadedRevisions] = useState<Record<string, string>>({});
   const [retryTick, setRetryTick] = useState(0);
 
   useEffect(() => {
@@ -27,11 +41,11 @@ export function useDocumentDetail({ docId, revision }) {
         });
         setLoadedRevisions((previous) => ({ ...previous, [docId]: revision }));
       })
-      .catch((err) => {
-        if (!current || err?.name === "AbortError") return;
+      .catch((err: unknown) => {
+        if (!current || (err instanceof Error && err.name === "AbortError")) return;
         setErrors((previous) => ({
           ...previous,
-          [docId]: err?.detail || err?.message || "Couldn't load this document.",
+          [docId]: errorMessage(err, "Couldn't load this document."),
         }));
       });
 
@@ -44,7 +58,7 @@ export function useDocumentDetail({ docId, revision }) {
   const detail = docId ? details[docId] || detailCache.get(docId) || null : null;
   const error = docId ? errors[docId] || null : null;
   const loading = Boolean(docId) && !detail && !error;
-  const refreshing = Boolean(detail) && loadedRevisions[docId] !== revision;
+  const refreshing = Boolean(detail) && docId !== null && loadedRevisions[docId] !== revision;
 
   const retry = useCallback(() => {
     setErrors((previous) => {
