@@ -112,6 +112,7 @@ async def get_document(
             )
             for chunk in chunks
         ],
+        enriching=doc.enriched_version != doc.version,
     )
 
 

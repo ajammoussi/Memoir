@@ -249,6 +249,13 @@ class DocumentsRepo:
             .values(summary=summary, topics=list(topics), updated_at=func.now())
         )
 
+    async def set_enriched(self, doc_id: uuid.UUID, *, version: int) -> None:
+        await self.s.execute(
+            update(Document)
+            .where(Document.id == doc_id)
+            .values(enriched_version=version, updated_at=func.now())
+        )
+
     async def soft_delete(self, doc_id: uuid.UUID) -> None:
         await self.s.execute(
             update(Document)

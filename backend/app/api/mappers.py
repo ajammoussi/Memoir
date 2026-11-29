@@ -65,6 +65,8 @@ def document_summary(
         collection_id=collection_id,
         collection_label=collection_label,
         updated_at=doc.updated_at,
+        enriching=doc.enriched_version != doc.version,
+        version=doc.version,
     )
 
 

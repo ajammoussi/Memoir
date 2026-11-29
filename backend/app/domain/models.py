@@ -67,6 +67,7 @@ class DocumentRecord:
     deleted_at: datetime | None
     created_at: datetime
     updated_at: datetime
+    enriched_version: int | None = None
 
     @classmethod
     def from_row(cls, row: Any) -> DocumentRecord:
@@ -97,6 +98,7 @@ class DocumentRecord:
             deleted_at=row.deleted_at,
             created_at=row.created_at,
             updated_at=row.updated_at,
+            enriched_version=row.enriched_version,
         )
 
 

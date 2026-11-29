@@ -139,3 +139,34 @@ async def test_graph_endpoint_exposes_backend_nodes(client, workspace):
         assert f"doc:{doc_id}" in node_ids
     for edge in payload["edges"]:
         assert edge["source"] in node_ids and edge["target"] in node_ids
+
+
+async def test_graph_entities_and_enrichment_marker(client, workspace):
+    root, sources, settings = workspace
+    source, doc_ids = await _ingest_all(root, settings)
+    sources.append(source.id)
+    async with SessionFactory() as session:
+        async with session.begin():
+            repos = Repos.from_session(session)
+            await rebuild_all_edges(repos, settings)
+
+    response = await client.get("/api/graph?include_entities=true")
+    assert response.status_code == 200
+    payload = response.json()
+    entity_nodes = [node for node in payload["nodes"] if node["kind"] == "entity"]
+    assert entity_nodes
+    assert any(edge["kind"] == "mentions" for edge in payload["edges"])
+
+    detail = await client.get(f"/api/documents/{doc_ids[0]}")
+    assert detail.status_code == 200
+    assert detail.json()["enriching"] is True
+
+    async with SessionFactory() as session:
+        async with session.begin():
+            repos = Repos.from_session(session)
+            doc = await repos.documents.get(doc_ids[0])
+            assert doc is not None
+            await repos.documents.set_enriched(doc.id, version=doc.version)
+
+    refreshed = await client.get(f"/api/documents/{doc_ids[0]}")
+    assert refreshed.json()["enriching"] is False

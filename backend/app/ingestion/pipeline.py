@@ -301,6 +301,14 @@ class IngestionPipeline:
             except Exception:
                 log.exception("knowledge-graph enrich failed for %s", doc_id)
                 warnings.append("kg_enrich_failed")
+            finally:
+                try:
+                    async with SessionFactory() as session:
+                        async with session.begin():
+                            repos = Repos.from_session(session)
+                            await repos.documents.set_enriched(doc_id, version=new_version)
+                except Exception:
+                    log.exception("enrichment marker update failed for %s", doc_id)
 
         return IngestResult(
             doc_id=doc_id,

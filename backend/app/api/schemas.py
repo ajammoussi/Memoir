@@ -47,6 +47,8 @@ class DocumentSummary(BaseModel):
     collection_id: uuid.UUID | None = None
     collection_label: str | None = None
     updated_at: datetime
+    enriching: bool = False
+    version: int = 0
 
 
 class ChunkView(BaseModel):
@@ -243,6 +245,7 @@ class DocumentDetail(BaseModel):
     related: list[RelatedDocument] = Field(default_factory=list)
     action_items: list[ActionView] = Field(default_factory=list)
     chunks: list[ChunkView] = Field(default_factory=list)
+    enriching: bool = False
 
 
 class EntityNode(BaseModel):
