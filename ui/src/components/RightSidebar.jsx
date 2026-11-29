@@ -11,6 +11,15 @@ function MetricRow({ label, value }) {
   );
 }
 
+function cleanSummary(text) {
+  return (text || "")
+    .replace(/\[([^\]]+)\]\([^)]+\)/g, "$1")
+    .replace(/\s*#{1,6}\s*/g, " ")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 function Section({ title, children, action }) {
   return (
     <div style={styles.section}>
@@ -30,7 +39,7 @@ function RelatedCard({ related, onOpen }) {
       <button type="button" style={styles.relatedTitle} onClick={() => onOpen?.(related.doc_id, null)}>
         📄 {related.title || related.file_name}
       </button>
-      {related.summary && <div style={styles.relatedSummary}>{related.summary}</div>}
+      {related.summary && <div style={styles.relatedSummary}>{cleanSummary(related.summary)}</div>}
       {why.explanation && <div style={styles.relatedLine}>{why.explanation}</div>}
       {why.usefulness && (
         <div style={styles.relatedLine}>
@@ -143,7 +152,7 @@ export default function RightSidebar({
 
   const color = getExtColor(selectedNode.ext);
   const icon = getExtIcon(selectedNode.ext);
-  const displaySummary = documentInfo?.summary || selectedNode.summary || "";
+  const displaySummary = cleanSummary(documentInfo?.summary || selectedNode.summary || "");
   const collectionLabel = documentInfo?.collection_label || selectedNode.collectionLabel;
   const status = documentInfo?.status || selectedNode.status;
   const chunkCount = documentInfo?.num_chunks ?? selectedNode.numChunks ?? selectedNode.degree ?? 0;
