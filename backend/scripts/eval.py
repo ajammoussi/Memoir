@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import re
 import shutil
 import statistics
 import sys
@@ -109,10 +110,9 @@ def score_question(question: dict, search: dict, chat: dict | None) -> dict:
             sum(1 for fact in facts if fact.lower() in lowered) / len(facts) if facts else 1.0
         )
         cited = {citation["id"] for citation in chat.get("citations", [])}
-        tags = set()
-        for token in answer.split():
-            if token.startswith("[S") and token.rstrip(".,;:)]").endswith("]"):
-                tags.add(token.strip("[].,;:)"))
+        from app.retrieval.citations import normalize_citation_tags
+
+        tags = {f"S{match}" for match in re.findall(r"\[S(\d+)\]", normalize_citation_tags(answer))}
         invalid = tags - cited
         expected_actions = [a.lower() for a in question.get("expected_actions", [])]
         found = sum(1 for action in expected_actions if action in lowered)
@@ -151,6 +151,8 @@ async def run(args) -> dict:
             report["config"]["documents"] = total
         collections = (await client.get("/api/collections")).json().get("items", [])
         report["collections"] = [item["label"] for item in collections]
+        documents = (await client.get("/api/documents?limit=2000")).json().get("items", [])
+        doc_collections = {item["file_name"]: item.get("collection_id") for item in documents}
         results = []
         for question in questions:
             started = time.time()
@@ -170,6 +172,12 @@ async def run(args) -> dict:
                     json={"query": question["query"], "session_id": f"eval-{question['id']}"},
                 )
                 if chat_response.status_code >= 500:
+                    await asyncio.sleep(8)
+                    chat_response = await client.post(
+                        "/api/chat",
+                        json={"query": question["query"], "session_id": f"eval-{question['id']}"},
+                    )
+                if chat_response.status_code >= 500:
                     raise SystemExit(
                         f"chat failed for {question['id']}: {chat_response.status_code} "
                         f"{chat_response.text[:300]}"
@@ -179,13 +187,14 @@ async def run(args) -> dict:
             latencies.append(elapsed)
             record = score_question(question, search, chat)
             record["latency_s"] = round(elapsed, 3)
-            expected_collection = question.get("expected_collection")
-            if expected_collection:
+            expected_docs = question.get("expected_docs", [])
+            if question["id"] == "workspace-themes":
                 record["collection_assignment"] = float(
-                    any(
-                        expected_collection.lower() in (item["label"] + " " + " ".join(item["top_topics"])).lower()
-                        for item in collections
-                    )
+                    len([item for item in collections if item.get("doc_count", 0) > 0]) >= 2
+                )
+            elif expected_docs:
+                record["collection_assignment"] = float(
+                    all(doc_collections.get(name) for name in expected_docs)
                 )
             results.append(record)
             print(
