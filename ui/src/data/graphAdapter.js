@@ -1,50 +1,19 @@
 /**
  * Adapter between the backend GraphView and react-force-graph-2d.
- * The backend is the only source of graph nodes and edges; nothing here
- * invents links. buildFileTree is sidebar grouping only.
+ * Positions are merged from the previous render so refreshes do not jump.
  */
 
-const COLLECTION_PALETTE = [
-  "#4a9eff",
-  "#78d2aa",
-  "#dc8c5a",
-  "#af82f5",
-  "#f573a0",
-  "#5acde6",
-  "#ebc35a",
-  "#8caf6e",
-];
+import { COLLECTION_COLORS, getCollectionColor, hexToRgb } from "./theme";
 
 const KIND_FALLBACK = {
-  document: "#4a9eff",
-  entity: "#4ae8ff",
+  document: "#D8A657",
+  entity: "#86A8A1",
 };
 
-export function hexToRgb(hex) {
-  const value = hex.replace("#", "");
-  return {
-    r: parseInt(value.slice(0, 2), 16),
-    g: parseInt(value.slice(2, 4), 16),
-    b: parseInt(value.slice(4, 6), 16),
-  };
-}
-
-function hashString(value) {
-  let hash = 0;
-  const text = String(value ?? "");
-  for (let i = 0; i < text.length; i += 1) {
-    hash = (hash * 31 + text.charCodeAt(i)) | 0;
-  }
-  return Math.abs(hash);
-}
-
-export function getCollectionColor(label) {
-  if (!label) return null;
-  return COLLECTION_PALETTE[hashString(label) % COLLECTION_PALETTE.length];
-}
+export { COLLECTION_COLORS, getCollectionColor, hexToRgb };
 
 export function getNodeColor(node) {
-  return getCollectionColor(node.collectionLabel) || KIND_FALLBACK[node.kind] || KIND_FALLBACK.document;
+  return getCollectionColor(node?.collectionLabel) || KIND_FALLBACK[node?.kind] || KIND_FALLBACK.document;
 }
 
 export function getNodeRgb(node) {
@@ -59,17 +28,18 @@ function extensionOf(fileName, modality) {
   return base.slice(dot + 1).toLowerCase();
 }
 
-/**
- * Map GraphView -> { nodes, links } for force-graph.
- * Node ids are preserved exactly, so rendered links reference backend ids.
- */
-export function buildGraphData(graphView) {
+export function buildGraphData(graphView, previousNodes = []) {
   const rawNodes = Array.isArray(graphView?.nodes) ? graphView.nodes : [];
   const rawEdges = Array.isArray(graphView?.edges) ? graphView.edges : [];
+  const previous = new Map(
+    (Array.isArray(previousNodes) ? previousNodes : [])
+      .filter((node) => node?.id)
+      .map((node) => [node.id, node])
+  );
 
   const nodes = rawNodes.map((node) => {
     const isDocument = node.kind === "document";
-    return {
+    const mapped = {
       id: node.id,
       kind: node.kind,
       type: isDocument ? "file" : "entity",
@@ -87,6 +57,14 @@ export function buildGraphData(graphView) {
       score: node.score ?? 0,
       ext: isDocument ? extensionOf(node.label, node.modality) : "entity",
     };
+    const old = previous.get(mapped.id);
+    if (old && Number.isFinite(old.x) && Number.isFinite(old.y)) {
+      mapped.x = old.x;
+      mapped.y = old.y;
+      mapped.vx = Number.isFinite(old.vx) ? old.vx : 0;
+      mapped.vy = Number.isFinite(old.vy) ? old.vy : 0;
+    }
+    return mapped;
   });
 
   const links = rawEdges.map((edge) => ({
@@ -134,10 +112,7 @@ export function documentFolderKey(filePath) {
   return parts.slice(-2).join("/");
 }
 
-/**
- * Sidebar grouping only. Never creates graph nodes or links.
- * @param {Array} documents DocumentSummary[] from GET /api/documents
- */
+/** Sidebar grouping only; graph nodes and links always come from the backend. */
 export function buildFileTree(documents) {
   if (!Array.isArray(documents) || documents.length === 0) return [];
   const groups = new Map();
@@ -152,6 +127,7 @@ export function buildFileTree(documents) {
       kind: "document",
       type: "file",
       name: doc.file_name || doc.title || `Document ${doc.id}`,
+      label: doc.title || doc.file_name || `Document ${doc.id}`,
       ext: extensionOf(doc.file_name, doc.modality),
       group: folderKey,
       path: doc.file_path,
@@ -160,6 +136,7 @@ export function buildFileTree(documents) {
       modality: doc.modality ?? null,
       numChunks: doc.num_chunks ?? 0,
       status: doc.status ?? "ready",
+      enriching: Boolean(doc.enriching),
       collectionId: doc.collection_id ?? null,
       collectionLabel: doc.collection_label ?? null,
     });

@@ -66,33 +66,38 @@ async def build_graph_view(
         )
 
     if include_entities:
-        entity_map = await repos.graph.doc_entity_names(list(highlight_doc_ids)) if highlight_doc_ids else {}
+        entity_doc_ids = list(highlight_doc_ids) or list(included_ids)
+        entity_map = await repos.graph.doc_entity_names(entity_doc_ids)
         seen: set[uuid.UUID] = set()
+        mention_edges: set[tuple[str, str]] = set()
         for doc_id, items in entity_map.items():
             for item in items:
                 entity_id = item["entity_id"]
-                if entity_id in seen:
-                    continue
-                seen.add(entity_id)
-                nodes.append(
-                    GraphNode(
-                        id=f"entity:{entity_id}",
-                        kind="entity",
-                        label=item["name"],
-                        entity_id=entity_id,
-                        entity_type=item["type"],
-                        score=0.6,
+                if entity_id not in seen:
+                    seen.add(entity_id)
+                    nodes.append(
+                        GraphNode(
+                            id=f"entity:{entity_id}",
+                            kind="entity",
+                            label=item["name"],
+                            entity_id=entity_id,
+                            entity_type=item["type"],
+                            degree=item.get("doc_count", 0),
+                            score=0.6 if entity_id in highlight_entity_ids else 0.0,
+                        )
                     )
-                )
-                edges.append(
-                    GraphEdge(
-                        source=f"doc:{doc_id}",
-                        target=f"entity:{entity_id}",
-                        kind="mentions",
-                        weight=1.0,
-                        label="mentions",
+                edge_key = (f"doc:{doc_id}", f"entity:{entity_id}")
+                if edge_key not in mention_edges:
+                    mention_edges.add(edge_key)
+                    edges.append(
+                        GraphEdge(
+                            source=edge_key[0],
+                            target=edge_key[1],
+                            kind="mentions",
+                            weight=1.0,
+                            label="mentions",
+                        )
                     )
-                )
 
     return GraphView(
         nodes=tuple(nodes),

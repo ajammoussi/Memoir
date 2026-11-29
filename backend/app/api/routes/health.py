@@ -73,8 +73,10 @@ async def workspace_status(session: SessionDep, repos: ReposDep) -> WorkspaceSta
     chunk_count = int((await session.execute(select(func.count()).select_from(Chunk))).scalar_one())
     doc_revision = await repos.documents.workspace_revision()
     edge_revision = await repos.graph.edge_revision()
-    job_revision = await repos.jobs.last_updated()
-    candidates = [v for v in (doc_revision, edge_revision, job_revision) if v is not None]
+    # Job heartbeats change constantly; including them made every poll rebuild the
+    # graph and reheat the simulation. Document and edge revisions are the only
+    # signals that require a workspace snapshot refresh.
+    candidates = [v for v in (doc_revision, edge_revision) if v is not None]
     revision = max(candidates).isoformat() if candidates else "1970-01-01T00:00:00+00:00"
     counts = await repos.jobs.counts()
     last_indexed = None

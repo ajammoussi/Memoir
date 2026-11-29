@@ -19,8 +19,14 @@ async def graph(
     repos: ReposDep,
     limit: int = Query(default=300, ge=1, le=2000),
     focus_doc_id: uuid.UUID | None = Query(default=None),
+    include_entities: bool = Query(default=False),
 ) -> GraphView:
-    view = await build_graph_view(repos, limit=limit, focus_doc_id=focus_doc_id)
+    view = await build_graph_view(
+        repos,
+        limit=limit,
+        focus_doc_id=focus_doc_id,
+        include_entities=include_entities,
+    )
     return mappers.graph_view(view)
 
 
