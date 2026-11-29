@@ -8,7 +8,6 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import re
-import subprocess
 import sys
 from datetime import UTC, datetime
 from pathlib import Path
@@ -119,14 +118,6 @@ def main() -> None:
     else:
         problems.append("no Ollama models could be enumerated")
 
-    commit = ""
-    try:
-        commit = subprocess.check_output(
-            ["git", "rev-parse", "--short", "HEAD"], text=True, cwd=ROOT.parent
-        ).strip()
-    except Exception:
-        commit = "unknown"
-
     status = "PASS" if not problems else "FAIL"
     lines = [
         "# Model & API Compliance",
@@ -138,7 +129,6 @@ def main() -> None:
         "Xenova/ms-marco-MiniLM-L-6-v2 (non-generative, local ONNX)",
         "- External LLM APIs: " + ("none detected" if not scan_imports() else "DETECTED (see failures)"),
         f"- Ollama URL: {settings.ollama_base_url}",
-        f"- Commit: {commit}",
         f"- Checked at: {datetime.now(tz=UTC).isoformat()}",
         "",
     ]
