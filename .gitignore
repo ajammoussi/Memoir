@@ -53,6 +53,9 @@ logs/
 !ui/src/data/
 !ui/src/data/**
 
+# Demo workspace (sources, recordings, notes) — tracked copies live in assets/ and docs/diagrams/
+/demo/
+
 # Output (auto-generated graph exports — not tracked in git)
 backend/output/
 

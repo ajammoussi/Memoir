@@ -24,6 +24,25 @@ The constellation UI renders the backend graph; it never invents edges.
 - **Themes and actions** — Louvain collections over the document graph, and structured action items
   with exact evidence quotes.
 
+## Demo
+
+![Memoir demo: contract review with a cited answer](assets/memoir-demo.gif)
+
+A vendor-renewal review: the DPA is selected in the graph, the inspector shows its summary, themes
+and connections, and the chat answer cites the exact breach-notification clause. The question is
+**“When must Helios notify us of a security incident?”** — the answer is the DPA’s 24-hour rule.
+The recording workspace and source files live in `demo/` (kept out of git); the GIF above is the
+tracked copy.
+
+## Architecture
+
+![Memoir system overview](docs/diagrams/overview.png)
+
+The API and worker run as separate processes; Postgres is the system of record, Qdrant stores
+vectors and ids only, and Ollama runs locally. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) is the
+single reference: system context, component responsibilities, ingestion and query flows, data
+model, API, jobs, configuration, operations, failure properties and limits.
+
 ## Quickstart
 
 Prerequisites: Python 3.12, Node 20+, Docker Desktop, [Ollama](https://ollama.com).
@@ -75,9 +94,6 @@ pytest -q -m integration       # needs postgres + qdrant
 python scripts/eval.py         # golden corpus -> tests/eval/report.json (needs Ollama)
 python scripts/check_compliance.py
 ```
-
-See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the data model, ingestion ordering, graph
-semantics, answer contract and failure modes.
 
 ## Models
 
