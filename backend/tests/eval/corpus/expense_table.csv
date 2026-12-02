@@ -1,0 +1,5 @@
+quarter,category,amount_usd,owner,notes
+Q3-2025,Cloud infrastructure,182000,Priya,Qdrant and Postgres hosting
+Q3-2025,Model inference,96000,Priya,Local GPU cluster power and maintenance
+Q3-2025,Support,54000,Marco,Enterprise support tier costs
+Q3-2025,Marketing,120000,Dana,Pricing launch campaign

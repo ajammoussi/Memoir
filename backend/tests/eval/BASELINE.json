@@ -1,0 +1,22 @@
+{
+  "measured_at": "2026-11-29",
+  "mode": "full",
+  "documents": 16,
+  "chat_model": "ministral-3:3b",
+  "metrics": {
+    "recall@5": 1.0,
+    "mrr@10": 0.803,
+    "citation_validity": 1.0,
+    "related_recall@3": 0.6364,
+    "liaison_coverage": 0.6364,
+    "groundedness": 0.9697,
+    "claim_support": 0.5569,
+    "action_recall": 0.9091,
+    "action_precision": 1.0,
+    "collection_assignment": 1.0
+  },
+  "latency": {
+    "p50_s": 21.639,
+    "p95_s": 33.561
+  }
+}

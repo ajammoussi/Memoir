@@ -1,135 +1,117 @@
-# Memoir — Multimodal RAG Knowledge System
+# Memoir — grounded workspace memory
 
-> **SMU AI MINDS Hackathon**
+Memoir watches a workspace (local folders and public cloud links), understands every format, builds
+a knowledge graph in Postgres, and answers questions **only** from retrieved evidence — with
+citations, related documents and an explicit “why related” explanation.
 
-Memoir is a modular **Retrieval-Augmented Generation (RAG)** system with graph-augmented search, real-time file watching, and a constellation-graph UI for exploring your knowledge base.
+The constellation UI renders the backend graph; it never invents edges.
 
----
+![Memoir workspace atlas](assets/screenshot.png)
+
+## What it does
+
+- **Automatic multimodal ingestion** — text, markdown, code, PDF (with OCR fallback), DOCX, PPTX,
+  XLSX, CSV/TSV, images (OCR + vision caption) and audio (Whisper). Local folders are watched;
+  cloud folders are polled.
+- **One evidence contract** — every format becomes blocks → chunks with page/section provenance.
+- **Grounded answers** — every factual sentence carries a `[S#]` citation resolving to a document,
+  chunk, page and quote. Unsupported claims lower confidence and surface a warning.
+- **Workspace relations** — typed document edges (`semantic`, `topic_overlap`, `entity_overlap`,
+  `explicit_link`, `same_source`), PPR expansion, and relation briefs that say what a related
+  document says and why it helps.
+- **Persistent memory** — documents, chunks, entities, relations, themes, action items and chat
+  history (with citations) live in Postgres and survive restarts.
+- **Themes and actions** — Louvain collections over the document graph, and structured action items
+  with exact evidence quotes.
+
+## Demo
+
+![Memoir demo: contract review with a cited answer](assets/memoir-demo.gif)
+
+A vendor-renewal review: the DPA is selected in the graph, the inspector shows its summary, themes
+and connections, and the chat answer cites the exact breach-notification clause. The question is
+**“When must Helios notify us of a security incident?”** — the answer is the DPA’s 24-hour rule.
+The recording workspace and source files live in `demo/` (kept out of git); the GIF above is the
+tracked copy.
 
 ## Architecture
 
-```
-/
-├── backend/          # FastAPI RAG engine + ingestion pipeline
-├── file_handling/    # File-watching server (local + cloud polling)
-└── ui/               # Vite/React constellation-graph frontend
+![Memoir system overview](docs/diagrams/overview.png)
+
+The API and worker run as separate processes; Postgres is the system of record, Qdrant stores
+vectors and ids only, and Ollama runs locally. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) is the
+single reference: system context, component responsibilities, ingestion and query flows, data
+model, API, jobs, configuration, operations, failure properties and limits.
+
+## Quickstart
+
+Prerequisites: Python 3.12, Node 20+, Docker Desktop, [Ollama](https://ollama.com).
+
+```bash
+# 1. infrastructure
+cd backend
+docker compose up -d                 # postgres + qdrant
+python -m venv .venv                 # if needed
+.venv/Scripts/pip install -e ".[dev]"   # Windows; use .venv/bin on POSIX
+alembic upgrade head
+
+# 2. local models
+ollama pull ministral-3:3b           # chat/analysis (3.8B, Apache 2.0)
+ollama pull qwen2.5vl:3b             # image OCR/captions (optional)
+export OLLAMA_MAX_LOADED_MODELS=1 OLLAMA_NUM_PARALLEL=1 OLLAMA_KEEP_ALIVE=5m
+
+# 3. processes
+python -m app.workers.main &
+uvicorn app.main:app --port 8000
+
+# 4. UI
+cd ../ui && npm install && npm run dev
 ```
 
-```
-User drops a file  ─►  file_handling (port 8080)
-                              │
-                    POST /api/ingest
-                              │
-                        backend (port 8000)
-                    ┌─────────┴──────────┐
-                  Qdrant             PostgreSQL
-                (vectors)           (metadata)
-                              │
-                           Redis
-                        (conversation)
-                              │
-                         Ollama LLM
-                              │
-                    ◄── RAG answer ──►  ui (port 5173)
+Add a source from the UI (**Add source**) or:
+
+```bash
+curl -X POST localhost:8000/api/sources \
+  -H 'Content-Type: application/json' \
+  -d '{"kind":"local","uri":"C:/path/to/your/notes"}'
 ```
 
----
+Ask a question:
 
-## Quick Start
+```bash
+curl -s localhost:8000/api/chat -H 'Content-Type: application/json' \
+  -d '{"query":"How does the pricing experiment relate to churn?","session_id":"demo"}'
+```
 
-### 1. Start infrastructure (Docker)
+The UI uses the streaming variant, `POST /api/chat/stream` (SSE: `stage`, `token`, `reset`, `done`).
+
+## Tests and evaluation
 
 ```bash
 cd backend
-docker compose up -d
+pytest -q                      # unit
+pytest -q -m integration       # needs postgres + qdrant
+python scripts/eval.py         # golden corpus -> tests/eval/report.json (needs Ollama)
+python scripts/check_compliance.py
 ```
 
-Starts **Qdrant** (`:6333`), **PostgreSQL** (`:5432`), and **Redis** (`:6379`).
+## Models
 
-### 2. Pull the LLM
+| Role | Model | Size |
+| --- | --- | --- |
+| chat / analysis / synthesis | `ministral-3:3b` | 3.8B |
+| vision / OCR captions | `qwen2.5vl:3b` | 3.75B |
+| dense embeddings | `BAAI/bge-small-en-v1.5` (FastEmbed) | 384-d |
+| sparse | `Qdrant/bm25` (FastEmbed) | — |
+| reranker | `Xenova/ms-marco-MiniLM-L-6-v2` (FastEmbed) | — |
 
-```bash
-ollama pull llama3.2
+No proprietary LLM APIs are used; `scripts/check_compliance.py` enforces this and writes
+`COMPLIANCE.md`.
+
+## Layout
+
 ```
-
-### 3. Start the backend API
-
-```bash
-cd backend
-pip install -r requirements.txt
-cp .env.example .env   # fill in your values
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
+backend/   FastAPI + worker, Postgres schema (Alembic), ingestion, KG, retrieval
+ui/        React + TypeScript + Vite workspace UI
+docs/      architecture
 ```
-
-API docs → **http://localhost:8000/docs**
-
-### 4. Start the file-watching server
-
-```bash
-cd file_handling
-pip install -r requirements.txt
-cp .env.example .env   # fill in GOOGLE_API_KEY etc.
-python run_server.py --port 8080
-```
-
-### 5. Start the frontend
-
-```bash
-cd ui
-npm install
-cp .env.example .env
-npm run dev
-```
-
-Frontend → **http://localhost:5173**
-
-<p align="center">
-  <img src="assets/constellation_screenshot.png" alt="Constellation UI screenshot" width="900" />
-</p>
-
----
-
-## Detailed Documentation
-
-| Component | README | Additional Docs |
-|-----------|--------|-----------------|
-| Backend (FastAPI RAG) | [backend/README.md](backend/README.md) | [Relevance Verification](backend/docs/RELEVANCE_VERIFICATION.md) |
-| File Handling Server | [file_handling/README.md](file_handling/README.md) | [File Watching Guide](file_handling/docs/FILE_WATCHING.md) · [Drive Integration](file_handling/docs/DRIVE_LINK_INTEGRATION.md) |
-| Frontend (React) | [ui/README.md](ui/README.md) | [Integration Guide](ui/docs/INTEGRATION.md) · [Chat Debugging](ui/docs/CHAT_DEBUGGING.md) |
-
----
-
-## Key Features
-
-- **Graph-augmented retrieval** — `score = α·semantic + β·centrality + γ·recency + δ·importance`
-- **Multimodal ingestion** — PDF, Word, images (VLM captioning), audio (Whisper), CSV, JSON
-- **Cloud file watching** — Monitor Google Drive & OneDrive folders; auto-ingest on change
-- **Conversation memory** — Redis-backed chat history with per-session context
-- **Constellation graph UI** — Interactive D3-powered knowledge graph explorer
-- **Relevance verification** — Optional LLM-pass to filter out low-quality retrieved chunks
-
----
-
-## Environment Variables
-
-Each service has its own `.env.example` — copy to `.env` and fill in:
-
-| Service | Key Variables |
-|---------|---------------|
-| `backend/.env` | `POSTGRES_*`, `REDIS_*`, `QDRANT_*`, `OLLAMA_*`, `VLM_MODE` |
-| `file_handling/.env` | `GOOGLE_API_KEY`, `BACKEND_URL`, `MAX_QUEUE_SIZE`, `PROCESSING_WORKERS` |
-| `ui/.env` | `VITE_API_URL` |
-
----
-
-## Data & Output (git-ignored)
-
-- **`backend/data/`** — Drop raw input files here (`data/raw/`). See [`backend/data/.gitkeep`](backend/data/.gitkeep).
-- **`backend/output/`** — Auto-generated graph JSON files. See [`backend/output/.gitkeep`](backend/output/.gitkeep).
-- **`file_handling/tmp/`** — Temporary cloud download cache.
-
----
-
-## License
-
-MIT

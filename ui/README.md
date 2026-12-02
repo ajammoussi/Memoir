@@ -1,81 +1,58 @@
-# Memoir Frontend (Vite + React)
+# Memoir UI
 
-Interactive constellation-graph UI for exploring and chatting with your Memoir knowledge base.
+React + TypeScript + Vite workspace atlas. The graph, documents, themes, actions, citations and related
+documents all come from the backend; the client never fabricates edges.
 
-→ **See the [root README](../README.md) for the full project overview.**
-
----
-
-## Structure
-
-```
-ui/
-├── src/
-│   ├── main.jsx                 # React entry-point
-│   ├── App.jsx                  # Main app shell + routing
-│   ├── ConstellationGraph.jsx   # D3 knowledge graph visualisation
-│   ├── index.css                # Global styles
-│   ├── components/              # UI components
-│   ├── data/                    # Static/mock data
-│   └── assets/                  # Images, icons
-├── public/                      # Static public assets
-├── index.html
-├── vite.config.js
-├── eslint.config.js
-├── package.json
-├── .env.example
-└── .env                         # git-ignored
-```
-
----
-
-## Features
-
-### 📊 Document Visualization
-- **Interactive Graph**: Documents displayed as nodes connected by keyword and semantic relationships.
-- **Real-time Data**: Fetches documents dynamically from the backend on load.
-- **File Tree**: Hierarchical view of documents grouped by their directory structure.
-- **Importance Scoring**: Visual indicators showing document relevance and density.
-
-### 🔍 Search
-The search bar provides two seamlessly integrated modes:
-1. **Local Autocomplete**: Instant filtering of document names as you type.
-2. **Semantic Search**: Submitting the query performs a backend semantic search using the graph-augmented retrieval system. Results display relevance scores and interactive links.
-
-### 💬 AI Chat (RAG)
-An integrated chat panel provides an intelligent conversational assistant:
-- **Conversational AI**: Engage with your documents through natural language.
-- **Context-Aware**: Uses Retrieval-Augmented Generation (RAG) to fetch relevant context from the knowledge base before answering.
-- **Source Citations**: Displays which specific documents were used to generate the responses.
-- **Persistent History**: Conversation history is maintained per session.
-
-### 📄 Document Details
-Interacting with any node or file reveals deep insights:
-- Document preview and summarized content.
-- Extracted keywords and related semantic terms.
-- Connected documents and relationship strength.
-- Comprehensive file metadata.
-
----
-
-## Quick Start
+## Run
 
 ```bash
 npm install
-cp .env.example .env   # set VITE_API_BASE=http://localhost:8000/api
-npm run dev
+npm run dev          # http://localhost:5173
+npm run build
+npm run lint
 ```
 
-Frontend → **http://localhost:5173**
+The API base URL defaults to `http://localhost:8000/api`; override with `VITE_API_BASE`.
 
-> Make sure the backend is running on port 8000 first.
+Start the backend first (`cd ../backend && uvicorn app.main:app --port 8000` and
+`python -m app.workers.main`), then add a source from **Add source**.
 
----
+## Data flow
 
-## Troubleshooting & Debugging
+```
+mount    -> GET /api/graph?include_entities=true + /api/documents + /api/collections
+         -> poll GET /api/workspace/status every 3s
+            document/edge revision changed -> refetch snapshot
+            job counts update the activity line without reheating the graph
 
-If you encounter issues such as failing to load documents, failed search, or unresponsive chat, please verify the following:
-- Ensure the backend server is running and accessible.
-- Verify that documents are successfully ingested and the data graph has been built on the backend.
-- Check the browser developer console for detailed logs regarding API initialization, component mounting, and request/response payloads.
-- Ensure the AI model infrastructure (e.g. Ollama) is active and the specific models are pulled.
+chat     -> POST /api/chat/stream (SSE: stage, token, reset, done)
+         -> citation click selects the document and opens the quoted chunk
+         -> related document click selects that document
+
+search   -> POST /api/search -> hits + related + graph
+
+ingest   -> Add source dialog -> POST /api/sources -> poll GET /api/jobs/{id} until terminal
+```
+
+## Key files
+
+| File | Purpose |
+| --- | --- |
+| `src/types.ts` | shared API and UI types |
+| `src/data/api.ts` | typed API client, `ApiError` with status + detail |
+| `src/data/graphAdapter.ts` | backend graph → force-graph, neighbor map, sidebar file tree (no edges) |
+| `src/data/theme.ts` | design tokens and display helpers |
+| `src/data/useDocumentDetail.ts` | cached document detail with skeleton/refresh states |
+| `src/App.tsx` | workspace state, polling, selection, graph scope |
+| `src/ConstellationGraph.tsx` | stable canvas renderer (labels, entities, camera) |
+| `src/components/*` | chat, inspector, library, search, ingest dialog, status |
+
+## Notes
+
+- Chat is hidden by default; open it from the top-bar **Chat** button. The inspector fills the right rail
+  until chat is opened.
+- `Open` in the inspector header serves the original local file from the API in a new tab.
+- `Ctrl/Cmd+K` focuses search, `Enter` sends, `Shift+Enter` inserts a newline, `Escape` closes the dialog or search.
+- Motion respects `prefers-reduced-motion`.
+- Node size comes from backend `degree`/`score`; collection colors come from `collection_label`.
+- The inspector never renders zero-count placeholders while a document is loading or enriching.

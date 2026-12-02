@@ -1,0 +1,121 @@
+{
+  "config": {
+    "base_url": "http://localhost:8000",
+    "retrieval_only": true,
+    "health": {
+      "status": "ok",
+      "postgres": true,
+      "qdrant": true,
+      "ollama": false,
+      "worker_last_seen": "2026-11-28T22:53:54.517606+00:00",
+      "chat_model": "ministral-3:3b",
+      "version": "2.0.0"
+    },
+    "documents": 13
+  },
+  "collections": [
+    "revenue / enterprise",
+    "security / paths"
+  ],
+  "metrics": {
+    "recall@5": 1.0,
+    "mrr@10": 0.803,
+    "related_recall@3": 0.6364,
+    "liaison_coverage": 0.6364,
+    "collection_assignment": 1.0,
+    "latency_p50_s": 11.141,
+    "latency_p95_s": 12.732
+  },
+  "results": [
+    {
+      "id": "pricing-churn",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "related_recall@3": 0.0,
+      "liaison_coverage": 0.0,
+      "latency_s": 12.372
+    },
+    {
+      "id": "q3-revenue",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "related_recall@3": 0.0,
+      "liaison_coverage": 0.0,
+      "latency_s": 11.473
+    },
+    {
+      "id": "at-risk-renewals",
+      "recall@5": 1.0,
+      "mrr@10": 0.3333333333333333,
+      "related_recall@3": 1.0,
+      "liaison_coverage": 1.0,
+      "latency_s": 11.457
+    },
+    {
+      "id": "open-actions",
+      "recall@5": 1.0,
+      "mrr@10": 0.5,
+      "related_recall@3": 0.0,
+      "liaison_coverage": 0.0,
+      "latency_s": 11.235
+    },
+    {
+      "id": "architecture-safety",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "related_recall@3": 1.0,
+      "liaison_coverage": 1.0,
+      "latency_s": 11.082
+    },
+    {
+      "id": "onboarding-setup",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "related_recall@3": 1.0,
+      "liaison_coverage": 1.0,
+      "latency_s": 11.141
+    },
+    {
+      "id": "roadmap-dependency",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "related_recall@3": 0.0,
+      "liaison_coverage": 0.0,
+      "latency_s": 10.995
+    },
+    {
+      "id": "workspace-themes",
+      "recall@5": 1.0,
+      "mrr@10": 0.0,
+      "related_recall@3": 1.0,
+      "liaison_coverage": 1.0,
+      "latency_s": 11.09,
+      "collection_assignment": 1.0
+    },
+    {
+      "id": "vendor-terms",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "related_recall@3": 1.0,
+      "liaison_coverage": 1.0,
+      "latency_s": 11.157
+    },
+    {
+      "id": "pricing-dashboard",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "related_recall@3": 1.0,
+      "liaison_coverage": 1.0,
+      "latency_s": 11.093
+    },
+    {
+      "id": "renewal-call",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "related_recall@3": 1.0,
+      "liaison_coverage": 1.0,
+      "latency_s": 11.074
+    }
+  ],
+  "forbidden_hits": []
+}
