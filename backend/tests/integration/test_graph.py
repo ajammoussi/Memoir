@@ -145,6 +145,10 @@ async def test_graph_entities_and_enrichment_marker(client, workspace):
     root, sources, settings = workspace
     source, doc_ids = await _ingest_all(root, settings)
     sources.append(source.id)
+    from app.kg.service import on_document_ready
+
+    for doc_id in doc_ids:
+        await on_document_ready(doc_id)
     async with SessionFactory() as session:
         async with session.begin():
             repos = Repos.from_session(session)

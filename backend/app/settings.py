@@ -9,9 +9,10 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 from pathlib import Path
+from typing import Annotated
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 BACKEND_ROOT = Path(__file__).resolve().parent.parent
 
@@ -61,8 +62,10 @@ class Settings(BaseSettings):
 
     data_dir: Path = BACKEND_ROOT / "data"
     cache_dir: Path = BACKEND_ROOT / "data" / "cache"
-    allowed_roots: list[Path] = Field(default_factory=lambda: [(BACKEND_ROOT / "data").resolve()])
-    watch_roots: list[Path] = Field(default_factory=list)
+    allowed_roots: Annotated[list[Path], NoDecode] = Field(
+        default_factory=lambda: [(BACKEND_ROOT / "data").resolve()]
+    )
+    watch_roots: Annotated[list[Path], NoDecode] = Field(default_factory=list)
     max_file_mb: int = 100
 
     chunk_tokens: int = 500
@@ -97,7 +100,9 @@ class Settings(BaseSettings):
     max_related: int = 5
     max_history_messages: int = 6
 
-    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:5173"])
+    cors_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["http://localhost:5173"]
+    )
     prompt_version: str = "v2"
     parser_version: str = "v2"
     enable_llm_verify: bool = False
