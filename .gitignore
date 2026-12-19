@@ -27,6 +27,16 @@ build/
 Thumbs.db
 desktop.ini
 
+# Local agent state (skills, editor state — not tracked)
+.agents/
+.claude/
+skills-lock.json
+
+# Tool caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
 # Node
 node_modules/
 
@@ -38,6 +48,13 @@ logs/
 *.db
 *.sqlite
 *.sqlite3
+
+# UI data layer must stay tracked despite the generic data/ rule above
+!ui/src/data/
+!ui/src/data/**
+
+# Demo workspace (sources, recordings, notes) — tracked copies live in assets/ and docs/diagrams/
+/demo/
 
 # Output (auto-generated graph exports — not tracked in git)
 backend/output/
@@ -64,6 +81,3 @@ temp/
 tmp/
 
 .venv*
-
-# Old / duplicate code
-file_handling/

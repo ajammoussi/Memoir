@@ -1,152 +1,90 @@
-# Memoir — Backend (FastAPI RAG Engine)
+# Memoir backend
 
-Modular retrieval-augmented generation system with graph-augmented search, conversation memory, and multi-modal ingestion.
+Two processes share one Postgres database and one Qdrant instance:
 
-→ **See the [root README](../README.md) for the full project overview and quick-start.**
+| Process | Command |
+| --- | --- |
+| API | `uvicorn app.main:app --port 8000` |
+| worker | `python -m app.workers.main` |
 
----
-
-## Architecture
-
-```
-backend/
-├── app/
-│   ├── main.py              # FastAPI entry-point
-│   ├── config.py            # Centralized env-based config
-│   ├── api/
-│   │   ├── routes.py        # REST endpoints
-│   │   └── schemas.py       # Pydantic models
-│   ├── core/
-│   │   ├── chunker.py       # Text chunking
-│   │   ├── embedder.py      # sentence-transformers wrapper
-│   │   ├── enricher.py      # Ollama summarization + keywords
-│   │   ├── ingestor.py      # File → (text, metadata)
-│   │   └── media.py         # VLM captioning + Whisper transcription
-│   ├── db/
-│   │   ├── postgres.py      # SQLAlchemy ORM (Document + Chunk)
-│   │   ├── redis_client.py  # Cache, logs, conversation memory
-│   │   └── qdrant_client.py # Vector search
-│   ├── graph/
-│   │   ├── builder.py       # Keyword + semantic graph construction
-│   │   └── retrieval.py     # Graph-augmented retrieval + temporal scoring
-│   ├── integration/
-│   │   └── file_watcher.py  # In-process file-watcher integration
-│   ├── llm/
-│   │   ├── ollama_client.py # Ollama chat/generate wrapper
-│   │   ├── prompts.py       # System prompt + context formatting
-│   │   └── rag.py           # Full RAG pipeline
-│   ├── pipeline/
-│   │   └── workflow.py      # End-to-end ingestion orchestration
-│   └── services/
-│       └── file_watcher_service.py  # Standalone watcher service
-├── scripts/
-│   ├── build_graphs.py      # CLI: rebuild knowledge graphs
-│   └── qdrant_search.py     # CLI: debug Qdrant search
-├── docs/
-│   └── RELEVANCE_VERIFICATION.md  # LLM relevance filtering docs
-├── data/                    # git-ignored — put raw input files here
-│   ├── raw/
-│   └── processed/
-├── output/                  # git-ignored — auto-generated graph JSON
-├── docker-compose.yml       # Qdrant + PostgreSQL + Redis
-├── requirements.txt
-├── .env.example
-└── .env                     # git-ignored
-```
-
----
-
-## Quick Start
-
-### 1. Start infrastructure
+## Setup
 
 ```bash
 docker compose up -d
+python -m venv .venv
+.venv/Scripts/pip install -e ".[dev]"     # Windows
+alembic upgrade head
+cp .env.example .env                      # optional overrides
 ```
 
-Starts **Qdrant** (`:6333`), **PostgreSQL** (`:5432`), and **Redis** (`:6379`).
+## Processes
 
-### 2. Install dependencies
+The worker owns the `jobs` table loop, local watchers and cloud pollers. It claims jobs with
+`FOR UPDATE SKIP LOCKED`, applies 10-minute leases, retries with exponential backoff and heartbeats
+every 10 seconds. Restarting it is always safe: leases expire and jobs are re-queued.
+
+Ingestion is two-phase: vectors for `version+1` are upserted first, then a Postgres transaction
+replaces chunks and bumps the version, then stale vectors are deleted. A failed ingest never loses
+the previous version.
+
+## API surface
+
+All routes live under `/api`. Key endpoints:
+
+```
+GET  /api/health
+GET  /api/workspace/status
+GET  /api/documents            GET /api/documents/{id}?chunk_id=
+POST /api/search               POST /api/chat
+POST /api/chat/stream          GET  /api/chat/sessions/{id}
+DELETE /api/chat/sessions/{id}
+GET  /api/graph                GET /api/graph/entities
+GET  /api/collections          GET /api/collections/{id}
+GET  /api/actions
+POST /api/sources              GET /api/sources
+PATCH /api/sources/{id}        DELETE /api/sources/{id}?delete_documents=
+POST /api/sources/{id}/reconcile
+POST /api/ingest
+GET  /api/jobs                 GET /api/jobs/{id}
+GET  /api/events
+POST /api/admin/reindex        POST /api/admin/rebuild-edges
+POST /api/admin/reconcile-vectors  POST /api/admin/gc-cache
+```
+
+Local ingest paths must resolve under `ALLOWED_ROOTS` (default: `DATA_DIR`). Path escapes return
+`400`.
+
+## Configuration
+
+See `app/settings.py`. Defaults match `docker-compose.yml`:
+
+```
+DATABASE_URL=postgresql+asyncpg://memoir:memoir@localhost:5432/memoir
+QDRANT_URL=http://localhost:6333
+OLLAMA_BASE_URL=http://localhost:11434
+OLLAMA_CHAT_MODEL=ministral-3:3b
+OLLAMA_VLM_MODEL=qwen2.5vl:3b
+DATA_DIR=backend/data
+```
+
+## Development
 
 ```bash
-pip install -r requirements.txt
+pytest -q                      # unit tests (no services)
+pytest -q -m integration       # requires postgres, qdrant, embedding models
+python scripts/ingest.py path/to/file.pdf
+python scripts/eval.py --retrieval-only
+python scripts/check_compliance.py
 ```
 
-### 3. Configure environment
+Integration tests use a temp directory under `DATA_DIR`, create their own sources, and delete
+documents, vectors and sources on teardown. Tests never touch documents outside their temp sources.
+
+## Migrations
 
 ```bash
-cp .env.example .env
-# Edit .env with your Postgres, Redis, Qdrant, and Ollama settings
+alembic revision --autogenerate -m "change"
+alembic upgrade head
 ```
 
-### 4. Pull the LLM
-
-```bash
-ollama pull llama3.2
-```
-
-### 5. Run the API server
-
-```bash
-uvicorn app.main:app --reload --host 0.0.0.0 --port 8000
-```
-
-API docs → **http://localhost:8000/docs**
-
----
-
-## API Endpoints
-
-| Method | Path | Description |
-|--------|------|-------------|
-| `GET`  | `/api/health` | Service + dependency health check |
-| `POST` | `/api/chat` | RAG chat (query → retrieve → generate) |
-| `POST` | `/api/ingest` | Run ingestion pipeline on a directory or drive link |
-| `POST` | `/api/search` | Graph-augmented semantic search |
-| `GET`  | `/api/documents` | List all ingested documents |
-| `GET`  | `/api/documents/{id}` | Get single document |
-| `GET`  | `/api/conversations/{session_id}` | Get conversation history |
-| `DELETE` | `/api/conversations/{session_id}` | Clear conversation |
-| `GET`  | `/api/logs` | Pipeline log entries |
-| `POST` | `/api/graphs/rebuild` | Force graph rebuild |
-
----
-
-## Chat Example
-
-```bash
-curl -X POST http://localhost:8000/api/chat \
-  -H "Content-Type: application/json" \
-  -d '{"query": "What are cognitive systems?", "session_id": "demo"}'
-```
-
----
-
-## Scripts
-
-```bash
-# Rebuild knowledge graphs from existing DB data
-python scripts/build_graphs.py
-
-# Debug Qdrant vector search
-python scripts/qdrant_search.py --query "your query here"
-```
-
----
-
-## Key Design Decisions
-
-- **DRY**: Each concern lives in exactly one module.
-- **KISS**: Simple HTTP wrappers, no over-abstraction.
-- **Conversation memory**: Redis lists with 24h TTL, per-session.
-- **Graph-augmented retrieval**: `score = α·semantic + β·centrality + γ·recency + δ·importance`.
-- **VLM dual-mode**: `VLM_MODE=server` (photoingestion HTTP) or `inline` (load Qwen2-VL in-process).
-- **Idempotent pipeline**: Re-running ingestion skips already-stored files.
-
----
-
-## Further Reading
-
-- [Relevance Verification](docs/RELEVANCE_VERIFICATION.md) — LLM-based document filtering
-- [File Watching Guide](../file_handling/docs/FILE_WATCHING.md) — Auto-ingestion via local + cloud watchers
-- [Drive Integration](../file_handling/docs/DRIVE_LINK_INTEGRATION.md) — Google Drive / OneDrive ingestion
+`0001` creates `pg_trgm` before the trigram indexes; `chat seq` adds the monotonic message order.

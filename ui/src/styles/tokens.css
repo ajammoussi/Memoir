@@ -1,0 +1,112 @@
+:root {
+  --ink-0: #07080b;
+  --ink-1: #0c0e12;
+  --ink-2: #12151b;
+  --ink-3: #1a1e26;
+  --line: #242933;
+  --line-soft: #1a1e26;
+  --text: #e9e5da;
+  --text-dim: #bdb8ac;
+  --muted: #8d897e;
+  --faint: #5f5c55;
+  --brass: #d8a657;
+  --brass-2: #b9873e;
+  --brass-wash: rgba(216, 166, 87, 0.12);
+  --verdigris: #86a8a1;
+  --danger: #cf7a68;
+  --success: #93ad7c;
+  --c1: #d8a657;
+  --c2: #86a8a1;
+  --c3: #8c93c9;
+  --c4: #c58b7a;
+  --c5: #9bb07a;
+  --c6: #b58bc0;
+  --font-display: "Newsreader Variable", Georgia, "Times New Roman", serif;
+  --font-ui: "Public Sans Variable", "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "Cascadia Mono", monospace;
+  --r-sm: 4px;
+  --r-md: 8px;
+  --r-lg: 12px;
+  --ease: cubic-bezier(0.2, 0.7, 0.3, 1);
+  --dur: 180ms;
+}
+
+* {
+  margin: 0;
+  padding: 0;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: var(--ink-0);
+}
+
+body {
+  background: var(--ink-0);
+  color: var(--text);
+  font: 13px/1.5 var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+}
+
+h1,
+h2,
+h3,
+h4 {
+  font-family: var(--font-display);
+  font-weight: 500;
+}
+
+button {
+  font-family: inherit;
+  color: inherit;
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+:focus-visible {
+  outline: 1px solid var(--brass);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 4px var(--brass-wash);
+}
+
+::selection {
+  background: var(--brass-wash);
+  color: var(--text);
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: #2a2f3a;
+  border-radius: 4px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: #363c49;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

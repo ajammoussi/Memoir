@@ -1,0 +1,93 @@
+# Golden questions for the Memoir eval harness.
+# Every entry may set: expected_docs, expected_related, key_facts, expected_actions,
+# forbidden_actions, expected_collection, forbidden.
+- id: pricing-churn
+  query: "How does the enterprise price increase relate to churn?"
+  expected_docs: ["pricing_experiments.md", "churn_analysis.md"]
+  expected_related: ["churn_analysis.md"]
+  key_facts: ["18%", "4.2%", "enterprise"]
+  expected_actions: []
+  forbidden_actions: ["book a flight"]
+  forbidden: ["no relevant documents"]
+
+- id: q3-revenue
+  query: "What was Q3 revenue growth and enterprise churn?"
+  expected_docs: ["q3_revenue_report.md", "q3_metrics.pdf"]
+  expected_related: ["q3_revenue_report.md"]
+  key_facts: ["12%", "4.2%", "$4.8M"]
+  expected_actions: []
+  forbidden_actions: []
+
+- id: at-risk-renewals
+  query: "Which enterprise renewals are at risk in Q4?"
+  expected_docs: ["q3_revenue_report.md"]
+  expected_related: []
+  key_facts: ["two", "$200K"]
+  expected_actions: []
+  forbidden_actions: []
+
+- id: open-actions
+  query: "What are my open action items?"
+  expected_docs: ["planning_todos.md"]
+  expected_related: ["planning_todos.md"]
+  key_facts: ["pricing deck"]
+  expected_actions: ["send the revised pricing deck", "prepare the Q4 board summary"]
+  forbidden_actions: ["book a flight"]
+  forbidden: ["no action items found"]
+
+- id: architecture-safety
+  query: "How does ingestion avoid replacing a good document with a failed one?"
+  expected_docs: ["architecture_notes.md"]
+  expected_related: []
+  key_facts: ["Postgres", "transaction", "version"]
+  expected_actions: []
+  forbidden_actions: []
+
+- id: onboarding-setup
+  query: "How do I set up the workspace locally?"
+  expected_docs: ["onboarding_guide.md"]
+  expected_related: []
+  key_facts: ["docker", "Alembic", "worker"]
+  expected_actions: []
+  forbidden_actions: []
+
+- id: roadmap-dependency
+  query: "How does the roadmap depend on the architecture notes?"
+  expected_docs: ["roadmap_2026.md", "architecture_notes.md"]
+  expected_related: ["architecture_notes.md"]
+  key_facts: ["retrieval", "architecture"]
+  expected_actions: []
+  forbidden_actions: []
+
+- id: workspace-themes
+  query: "Which themes does the workspace contain?"
+  expected_docs: []
+  expected_related: []
+  key_facts: []
+  expected_collection: "pricing"
+  expected_actions: []
+  forbidden_actions: []
+
+- id: vendor-terms
+  query: "What are the vendor agreement fees and termination terms?"
+  expected_docs: ["vendor_agreement.docx"]
+  expected_related: []
+  key_facts: ["$48,000", "60 days"]
+  expected_actions: []
+  forbidden_actions: []
+
+- id: pricing-dashboard
+  query: "What does the pricing dashboard show for enterprise churn and retention?"
+  expected_docs: ["pricing_dashboard.png"]
+  expected_related: []
+  key_facts: ["4.2%", "118%"]
+  expected_actions: []
+  forbidden_actions: []
+
+- id: renewal-call
+  query: "What did Acme ask for in the renewal call?"
+  expected_docs: ["call_transcript.txt"]
+  expected_related: []
+  key_facts: ["90-day", "premium support"]
+  expected_actions: ["send the revised pricing deck"]
+  forbidden_actions: ["book a flight"]

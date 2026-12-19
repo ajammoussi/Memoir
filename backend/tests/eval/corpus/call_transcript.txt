@@ -1,0 +1,10 @@
+Call transcript — enterprise renewal, Acme Corp, 2025-12-03
+
+[00:01] Marco: Thanks for joining. We want to close the renewal before the end of the quarter.
+[00:18] Acme procurement: The 18% increase is hard to justify with our budget cycle. We need predictability.
+[00:44] Marco: We can offer an annual contract with the 18% cap and a 90-day notice period.
+[01:05] Acme procurement: That works if you also include the premium support tier at the current rate.
+[01:22] Marco: I will send the revised pricing deck by January 15 and confirm support pricing.
+[01:40] Acme procurement: Please also document the churn analysis assumptions for our finance team.
+
+Action item: Marco to send the revised pricing deck to Acme by 2026-01-15.

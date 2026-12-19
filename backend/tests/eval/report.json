@@ -1,0 +1,257 @@
+{
+  "config": {
+    "base_url": "http://localhost:8000",
+    "retrieval_only": false,
+    "health": {
+      "status": "ok",
+      "postgres": true,
+      "qdrant": true,
+      "ollama": true,
+      "worker_last_seen": "2026-11-29T12:35:28.418698+00:00",
+      "chat_model": "ministral-3:3b",
+      "version": "2.0.0"
+    },
+    "documents": 16
+  },
+  "collections": [
+    "churn / enterprise",
+    "workspace / api"
+  ],
+  "metrics": {
+    "recall@5": 1.0,
+    "mrr@10": 0.803,
+    "citation_validity": 1.0,
+    "related_recall@3": 0.6364,
+    "liaison_coverage": 0.6364,
+    "groundedness": 0.9697,
+    "claim_support": 0.5569,
+    "action_recall": 0.9091,
+    "action_precision": 1.0,
+    "collection_assignment": 1.0,
+    "latency_p50_s": 21.639,
+    "latency_p95_s": 33.561
+  },
+  "results": [
+    {
+      "id": "pricing-churn",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "related_recall@3": 0.0,
+      "liaison_coverage": 0.0,
+      "citation_validity": 1.0,
+      "groundedness": 1.0,
+      "claim_support": 0.6,
+      "action_recall": 1.0,
+      "action_precision": 1.0,
+      "forbidden_answer": false,
+      "confidence_label": "high",
+      "warnings": [],
+      "latency_s": 30.281,
+      "collection_assignment": 1.0
+    },
+    {
+      "id": "q3-revenue",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "related_recall@3": 0.0,
+      "liaison_coverage": 0.0,
+      "citation_validity": 1.0,
+      "groundedness": 0.6666666666666666,
+      "claim_support": 0.8333,
+      "action_recall": 1.0,
+      "action_precision": 1.0,
+      "forbidden_answer": false,
+      "confidence_label": "high",
+      "warnings": [
+        "liaison_appended"
+      ],
+      "latency_s": 13.911,
+      "collection_assignment": 1.0
+    },
+    {
+      "id": "at-risk-renewals",
+      "recall@5": 1.0,
+      "mrr@10": 0.3333333333333333,
+      "related_recall@3": 1.0,
+      "liaison_coverage": 1.0,
+      "citation_validity": 1.0,
+      "groundedness": 1.0,
+      "claim_support": 0.7778,
+      "action_recall": 1.0,
+      "action_precision": 1.0,
+      "forbidden_answer": false,
+      "confidence_label": "high",
+      "warnings": [],
+      "latency_s": 9.835,
+      "collection_assignment": 1.0
+    },
+    {
+      "id": "open-actions",
+      "recall@5": 1.0,
+      "mrr@10": 0.5,
+      "related_recall@3": 0.0,
+      "liaison_coverage": 0.0,
+      "citation_validity": 1.0,
+      "groundedness": 1.0,
+      "claim_support": 0.9,
+      "action_recall": 1.0,
+      "action_precision": 1.0,
+      "forbidden_answer": false,
+      "confidence_label": "low",
+      "warnings": [],
+      "latency_s": 6.924,
+      "collection_assignment": 1.0
+    },
+    {
+      "id": "architecture-safety",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "related_recall@3": 1.0,
+      "liaison_coverage": 1.0,
+      "citation_validity": 1.0,
+      "groundedness": 1.0,
+      "claim_support": 0.05,
+      "action_recall": 1.0,
+      "action_precision": 1.0,
+      "forbidden_answer": false,
+      "confidence_label": "medium",
+      "warnings": [
+        "weak_support",
+        "weak: The ingestion system prevents replacing a good document with a failed one through a **three-pronged design**:\n\n1.",
+        "weak: **Atomic transactional workflow**: Documents are parsed, chunked, and embedded in Qdrant *before* committing to Postgres.",
+        "weak: If any step fails\u2014such as parsing, chunking, or embedding\u2014this entire transaction aborts, ensuring that the previously committed document remains intact [S1]."
+      ],
+      "latency_s": 27.76,
+      "collection_assignment": 1.0
+    },
+    {
+      "id": "onboarding-setup",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "related_recall@3": 1.0,
+      "liaison_coverage": 1.0,
+      "citation_validity": 1.0,
+      "groundedness": 1.0,
+      "claim_support": 0.1923,
+      "action_recall": 1.0,
+      "action_precision": 1.0,
+      "forbidden_answer": false,
+      "confidence_label": "high",
+      "warnings": [
+        "weak_support",
+        "weak: To set up the Memoir workspace locally, follow these detailed steps based on the provided onboarding guide and architecture notes:\n\n### Prerequisites\n1.",
+        "weak: **Install Dependencies**:\n - Install Python 3.12 and Node.js 20.",
+        "weak: - Ensure you have Docker installed for running Postgres and Qdrant.",
+        "actions_appended"
+      ],
+      "latency_s": 32.624,
+      "collection_assignment": 1.0
+    },
+    {
+      "id": "roadmap-dependency",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "related_recall@3": 0.0,
+      "liaison_coverage": 0.0,
+      "citation_validity": 1.0,
+      "groundedness": 1.0,
+      "claim_support": 0.4,
+      "action_recall": 1.0,
+      "action_precision": 1.0,
+      "forbidden_answer": false,
+      "confidence_label": "high",
+      "warnings": [
+        "weak_support",
+        "weak: The **2026 roadmap\u2019s dependencies** are deeply intertwined with the **architecture notes** ([S2]) in three critical ways, each shaping **Q1\u2013Q3 priorities** and execution:\n\n---\n\n### **1.",
+        "weak: If the model updates, the retrieval pipeline must update the collection version to avoid breaking answers, which directly affects the Q1 deadline.",
+        "weak: Without proper indexing and retrieval logic, this requirement cannot be met, forcing a delay in Q1\u2019s answer contract rollout.",
+        "liaison_appended"
+      ],
+      "latency_s": 29.522,
+      "collection_assignment": 1.0
+    },
+    {
+      "id": "workspace-themes",
+      "recall@5": 1.0,
+      "mrr@10": 0.0,
+      "related_recall@3": 1.0,
+      "liaison_coverage": 1.0,
+      "citation_validity": 1.0,
+      "groundedness": 1.0,
+      "claim_support": 0.72,
+      "action_recall": 1.0,
+      "action_precision": 1.0,
+      "forbidden_answer": false,
+      "confidence_label": "low",
+      "warnings": [
+        "themes_appended"
+      ],
+      "latency_s": 12.715,
+      "collection_assignment": 1.0
+    },
+    {
+      "id": "vendor-terms",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "related_recall@3": 1.0,
+      "liaison_coverage": 1.0,
+      "citation_validity": 1.0,
+      "groundedness": 1.0,
+      "claim_support": 0.5,
+      "action_recall": 1.0,
+      "action_precision": 1.0,
+      "forbidden_answer": false,
+      "confidence_label": "high",
+      "warnings": [
+        "weak_support",
+        "weak: The vendor agreement for the Memoir workspace specifies the following **fees and termination terms** directly from the provided evidence:\n\n### **Vendor Agreement Fees**\n1.",
+        "weak: - **[R2] *expense_table*** confirms that **enterprise support costs were $54,000 in Q3 2025**, reinforcing the $6,000 annual support fee [S12].",
+        "weak: This aligns with the vendor agreement\u2019s breakdown of support costs."
+      ],
+      "latency_s": 21.639,
+      "collection_assignment": 1.0
+    },
+    {
+      "id": "pricing-dashboard",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "related_recall@3": 1.0,
+      "liaison_coverage": 1.0,
+      "citation_validity": 1.0,
+      "groundedness": 1.0,
+      "claim_support": 0.7778,
+      "action_recall": 1.0,
+      "action_precision": 1.0,
+      "forbidden_answer": false,
+      "confidence_label": "high",
+      "warnings": [
+        "liaison_appended"
+      ],
+      "latency_s": 28.761,
+      "collection_assignment": 1.0
+    },
+    {
+      "id": "renewal-call",
+      "recall@5": 1.0,
+      "mrr@10": 1.0,
+      "related_recall@3": 1.0,
+      "liaison_coverage": 1.0,
+      "citation_validity": 1.0,
+      "groundedness": 1.0,
+      "claim_support": 0.375,
+      "action_recall": 0.0,
+      "action_precision": 1.0,
+      "forbidden_answer": false,
+      "confidence_label": "high",
+      "warnings": [
+        "weak_support",
+        "weak: In the renewal call on December 3, 2025, Acme Corp explicitly requested the following:\n\n1.",
+        "weak: **Predictability in pricing**: Acme procurement stated, *\u201cThe 18% increase is hard to justify with our budget cycle.",
+        "weak: This indicates a strong preference for annualized, stable pricing rather than fluctuating increases."
+      ],
+      "latency_s": 19.107,
+      "collection_assignment": 1.0
+    }
+  ],
+  "forbidden_hits": []
+}
