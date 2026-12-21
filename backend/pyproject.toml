@@ -21,6 +21,7 @@ dependencies = [
   "tenacity>=9,<10",
   "watchfiles>=1.0,<2",
   "networkx>=3.4,<4",
+  "scipy>=1.13,<2",
   "pymupdf>=1.24,<2",
   "pymupdf4llm>=0.0.17,<1",
   "python-docx>=1.1,<2",
